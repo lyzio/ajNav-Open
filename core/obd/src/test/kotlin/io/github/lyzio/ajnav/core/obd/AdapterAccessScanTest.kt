@@ -63,17 +63,47 @@ class AdapterAccessScanTest {
     }
 
     @Test
-    fun theBluetoothSenderRunsTheGuardBeforeWriting() {
+    fun theBluetoothSendersRunTheGuardBeforeAnythingIsSent() {
         val text = File(root, bleManager).readText()
-        val send = text.indexOf("override suspend fun send(")
-        assertTrue("ObdBleManager must have exactly one send()", send >= 0 && text.indexOf("override suspend fun send(", send + 1) < 0)
-        val guardCall = text.indexOf("guard.validateOrThrow(", send)
-        val write = text.indexOf("writeCharacteristic(", send)
-        assertTrue("send() must call the guard", guardCall > send)
-        assertTrue("the guard must run before the write", write < 0 || guardCall < write)
-        // The only write to the adapter is inside send(): no other writeCharacteristic before it.
-        assertTrue("no writes outside send()", text.indexOf("writeCharacteristic(") >= send)
+        val bodies = functionBodies(text)
+        // Exactly one Bluetooth write, inside the private transmit().
         assertEquals("exactly one write call", 1, Regex("""writeCharacteristic\(""").findAll(text).count())
+        val transmit = bodies["transmit"] ?: error("ObdBleManager must have a private transmit()")
+        assertTrue("the write must be inside transmit()", transmit.contains("writeCharacteristic("))
+        assertTrue("transmit() must be private", Regex("""private suspend fun transmit\(""").containsMatchIn(text))
+        // transmit() is called only from send() and listen(), each after its guard check.
+        val callers = bodies.filter { (name, body) -> name != "transmit" && body.contains("transmit(") }.keys
+        assertEquals("only send() and listen() may call transmit()", setOf("send", "listen"), callers)
+        val send = bodies.getValue("send")
+        assertTrue("send() must run the guard before sending", send.indexOf("guard.validateOrThrow(") in 0 until send.indexOf("transmit("))
+        val listen = bodies.getValue("listen")
+        assertTrue("listen() must run the listen guard first", listen.indexOf("guard.validateListenOrThrow(") in 0 until listen.indexOf("transmit("))
+        assertEquals("one send() and one listen()", 1, Regex("""override suspend fun send\(""").findAll(text).count())
+        assertEquals(1, Regex("""override suspend fun listen\(""").findAll(text).count())
+    }
+
+    @Test
+    fun listeningIsNeverAllowedInNormalCommands() {
+        val guard = ReadOnlyObdGuard.forProfile(TestProfiles.simple)
+        assertTrue("ATMA must be refused by the normal guard", !guard.isAllowed("ATMA"))
+        assertEquals("ATMA", guard.validateListenOrThrow("ATMA"))
+        listOf("ATMA1", "ATMR", "ATMT", "STM", "STMA", "22A010", "ATZ").forEach { cmd ->
+            try {
+                guard.validateListenOrThrow(cmd)
+                throw AssertionError("$cmd must not be accepted for listening")
+            } catch (e: BlockedCommandException) {
+                // expected
+            }
+        }
+    }
+
+    /** Splits a Kotlin file into function bodies by name (top-level functions of the class). */
+    private fun functionBodies(text: String): Map<String, String> {
+        val starts = Regex("""\n    (?:override |private |protected |internal )*(?:suspend )?fun (\w+)\(""").findAll(text).toList()
+        return starts.mapIndexed { i, m ->
+            val end = if (i + 1 < starts.size) starts[i + 1].range.first else text.length
+            m.groupValues[1] to text.substring(m.range.first, end)
+        }.toMap()
     }
 
     @Test

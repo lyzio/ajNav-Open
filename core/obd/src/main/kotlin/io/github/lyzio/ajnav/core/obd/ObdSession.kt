@@ -31,6 +31,12 @@ sealed interface CheckOutcome {
         fun toSetup(profileId: String) = SavedSetup(profileId, variant.id, found.mapValues { it.value.command.id })
     }
 
+    /**
+     * Passive listening heard traffic (D44). No read request has been sent. The user chooses:
+     * continue with read requests, or stop and send the log for decoding.
+     */
+    data class Heard(val traffic: List<HeardTraffic>) : CheckOutcome
+
     /** Stopped at the first unexpected reply. */
     data class Stopped(val reason: String) : CheckOutcome
 
@@ -61,8 +67,10 @@ sealed interface StopReason {
  * reply or the timeout, and pauses [pauseMs] between commands so the CAN bus is never flooded.
  * It only ever sends commands from [profile]; the link's guard checks each one again (lock 1).
  *
- * - [firstCheck]: listen-only first connection (lock 3): adapter setup plus one read per code,
- *   stopping at the first unexpected reply.
+ * - [firstCheck]: first connection (lock 3). It starts with passive listening (D44): the adapter's
+ *   monitor mode for [listenMs] per network type, with no requests to the car. If anything is
+ *   heard it stops there and the user decides. Otherwise: adapter setup plus one read request per
+ *   code, stopping at the first unexpected reply.
  * - [poll]: normal polling with a saved setup. Any error reply stops it at once; three silent
  *   rounds in a row (car switched off) stop it too (lock 4). The caller then disconnects.
  */
@@ -76,13 +84,35 @@ class ObdSession(
     private val checkReadTimeoutMs: Long = 1_000,
     private val resetTimeoutMs: Long = 1_500,
     private val quietRoundsToStop: Int = 3,
+    /** Passive listening per network type in the first check (D44). */
+    private val listenMs: Long = 30_000,
+    /** Short status lines for the Dashboard while the first check runs. */
+    private val onProgress: (String) -> Unit = {},
 ) {
     private class Stop(val reason: StopReason) : Exception(reason.message)
 
     // ---------------------------------------------------------------- first connection (lock 3)
 
-    suspend fun firstCheck(): CheckOutcome {
-        log.note("First connection to ${profile.displayName}: listen-only check")
+    suspend fun firstCheck(listenFirst: Boolean = true): CheckOutcome {
+        log.note("First connection to ${profile.displayName}: check")
+        if (listenFirst) {
+            val heard = ArrayList<HeardTraffic>()
+            for (variant in profile.codeVariants.filter { it.protocolCommand != null }.distinctBy { it.protocolCommand }) {
+                onProgress("Listening on ${variant.label} for ${listenMs / 1000} s. Nothing is sent to the car…")
+                try {
+                    variant.listenSetup.forEach { setupOne(it) }
+                    heard += listenOn(variant)
+                } catch (s: Stop) {
+                    return CheckOutcome.Stopped(s.reason.message)
+                }
+            }
+            if (heard.any { it.heardAnything }) {
+                log.note("Traffic heard while listening; no read request sent. Waiting for the user's choice")
+                return CheckOutcome.Heard(heard)
+            }
+            log.note("Nothing heard while listening; continuing with read requests")
+        }
+        onProgress("Checking the codes with one read request each…")
         val tried = ArrayList<String>()
         for (variant in profile.codeVariants) {
             log.note("Trying ${variant.label}")
@@ -179,12 +209,35 @@ class ObdSession(
     // ---------------------------------------------------------------- helpers
 
     private suspend fun setUp(variant: CodeVariant) {
-        for (cmd in variant.setupCommands) {
-            val reply = exchange(cmd, if (cmd == "ATZ") resetTimeoutMs else readTimeoutMs)
-            if (!ElmReply.setupAccepted(cmd, reply)) {
-                throw Stop(StopReason.SetupRejected("Adapter did not accept $cmd (\"${ElmReply.lines(reply, cmd).joinToString(" ")}\")"))
-            }
+        for (cmd in variant.setupCommands) setupOne(cmd)
+    }
+
+    private suspend fun setupOne(cmd: String) {
+        val reply = exchange(cmd, if (cmd == "ATZ") resetTimeoutMs else readTimeoutMs)
+        if (!ElmReply.setupAccepted(cmd, reply)) {
+            throw Stop(StopReason.SetupRejected("Adapter did not accept $cmd (\"${ElmReply.lines(reply, cmd).joinToString(" ")}\")"))
         }
+    }
+
+    /** Passive listening (D44): monitor mode only; nothing is sent to the car. */
+    private suspend fun listenOn(variant: CodeVariant): HeardTraffic {
+        if (!link.connected.value) throw Stop(StopReason.LinkLost())
+        log.sent("${ReadOnlyObdGuard.LISTEN_COMMAND} (listening ${listenMs / 1000} s, nothing sent to the car)")
+        val raw = try {
+            link.listen(listenMs)
+        } catch (e: BlockedCommandException) {
+            log.blocked(ReadOnlyObdGuard.LISTEN_COMMAND, e.message ?: "blocked")
+            throw Stop(StopReason.Blocked(e.message ?: "Blocked command"))
+        }
+        if (!link.connected.value) throw Stop(StopReason.LinkLost())
+        val heard = MonitorSummary.summarise(variant.label, raw, variant.idHexLength)
+        heard.examples.forEach { log.received(it) }
+        log.note(
+            "${variant.label}: heard ${heard.messages} messages from ${heard.senders} senders" +
+                if (heard.overflowed) " (more than the adapter could buffer)" else "",
+        )
+        delay(pauseMs)
+        return heard
     }
 
     private suspend fun read(command: String, timeoutMs: Long, variant: CodeVariant): ReadResult =

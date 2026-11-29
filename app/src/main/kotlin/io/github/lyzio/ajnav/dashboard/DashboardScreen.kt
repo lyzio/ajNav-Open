@@ -111,12 +111,13 @@ fun DashboardScreen(viewModel: CarLinkViewModel = hiltViewModel()) {
             onConnect = ::connectReal,
             onMock = viewModel::connectMock,
             onStartLive = viewModel::startLiveData,
+            onContinueReads = viewModel::continueWithReadRequests,
             onDisconnect = viewModel::disconnect,
             onSimulateError = viewModel::simulateErrorReply,
         )
         permissionNote?.let { Text(it, color = AjColors.Coral, fontSize = 13.sp) }
 
-        if (ui.status == LinkStatus.CHECK_PASSED || ui.status == LinkStatus.STOPPED) {
+        if (ui.status == LinkStatus.CHECK_PASSED || ui.status == LinkStatus.CHECK_HEARD || ui.status == LinkStatus.STOPPED) {
             ui.check?.let { CheckCard(it) }
         }
 
@@ -199,6 +200,7 @@ private fun StatusCard(
     onConnect: () -> Unit,
     onMock: () -> Unit,
     onStartLive: () -> Unit,
+    onContinueReads: () -> Unit,
     onDisconnect: () -> Unit,
     onSimulateError: () -> Unit,
 ) {
@@ -206,6 +208,7 @@ private fun StatusCard(
         LinkStatus.IDLE -> "Not connected" to AjColors.Muted
         LinkStatus.CONNECTING -> "Connecting…" to AjColors.Teal
         LinkStatus.CHECKING -> "First connection check…" to AjColors.Teal
+        LinkStatus.CHECK_HEARD -> "Traffic heard (nothing sent to the car)" to AjColors.Teal
         LinkStatus.CHECK_PASSED -> "First check passed" to AjColors.Teal
         LinkStatus.LIVE -> (if (ui.mock) "Live (simulated)" else "Live") to Color(0xFF6FD08C)
         LinkStatus.STOPPED -> "Disconnected" to AjColors.Coral
@@ -232,6 +235,10 @@ private fun StatusCard(
                         SecondaryButton("Mock mode", onMock, Modifier.weight(1f))
                     }
                     LinkStatus.CONNECTING, LinkStatus.CHECKING -> SecondaryButton("Cancel", onDisconnect, Modifier.weight(1f))
+                    LinkStatus.CHECK_HEARD -> {
+                        PrimaryButton("Continue with read requests", onContinueReads, Modifier.weight(1f))
+                        SecondaryButton("Stop", onDisconnect, Modifier.weight(1f))
+                    }
                     LinkStatus.CHECK_PASSED -> {
                         PrimaryButton("Start live data", onStartLive, Modifier.weight(1f))
                         SecondaryButton("Not now", onDisconnect, Modifier.weight(1f))
@@ -269,6 +276,21 @@ private fun CheckCard(check: CheckOutcome) {
                     }
                     Text(
                         "Compare charge % and temperature with the car's own display. If they look wrong, tap Not now and send me the command log.",
+                        color = AjColors.Muted,
+                        fontSize = 12.sp,
+                    )
+                }
+                is CheckOutcome.Heard -> {
+                    check.traffic.forEach { h ->
+                        Text(
+                            "${h.protocolLabel}: heard ${h.messages} messages from ${h.senders} modules" + if (h.overflowed) " (more than the adapter could hold)" else "",
+                            color = AjColors.Body,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    Text(
+                        "Only listened; no read request was sent to the car. The messages are in Settings → Car link → Command log. " +
+                            "ajNav can't read them yet: copy the log and send it if you want them decoded.",
                         color = AjColors.Muted,
                         fontSize = 12.sp,
                     )

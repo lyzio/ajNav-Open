@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where the car link is (Dashboard status line). */
-enum class LinkStatus { IDLE, CONNECTING, CHECKING, CHECK_PASSED, LIVE, STOPPED }
+enum class LinkStatus { IDLE, CONNECTING, CHECKING, CHECK_HEARD, CHECK_PASSED, LIVE, STOPPED }
 
 /** Everything the Dashboard and Settings show about the car link. */
 data class CarLinkUi(
@@ -91,6 +91,9 @@ class VehicleConnection @Inject constructor(
     /** After a passed first check: save it and start polling (one tap, design v1.5.8). */
     fun startLiveData() = start(mock = _ui.value.mock, confirm = true)
 
+    /** D44: listening heard traffic and the user chose to go on with read requests. */
+    fun continueWithReadRequests() = start(mock = _ui.value.mock, confirm = false, listen = false)
+
     fun disconnect() {
         job?.cancel()
         job = null
@@ -111,12 +114,12 @@ class VehicleConnection @Inject constructor(
 
     // ---------------------------------------------------------------- the connection
 
-    private fun start(mock: Boolean, confirm: Boolean) {
+    private fun start(mock: Boolean, confirm: Boolean, listen: Boolean = true) {
         if (job?.isActive == true) return
-        job = scope.launch { run(mock, confirm) }
+        job = scope.launch { run(mock, confirm, listen) }
     }
 
-    private suspend fun run(mock: Boolean, confirm: Boolean) {
+    private suspend fun run(mock: Boolean, confirm: Boolean, listen: Boolean) {
         val profile = currentProfile(mock)
         val guard = ReadOnlyObdGuard.forProfile(profile)
         meter.reset()
@@ -137,14 +140,28 @@ class VehicleConnection @Inject constructor(
         link = opened
         if (!mock) VehicleTelemetryService.start(context)
         try {
-            val session = ObdSession(opened, profile, log)
+            val session = ObdSession(
+                link = opened,
+                profile = profile,
+                log = log,
+                // D44: 30 s per network type in the car; shorter for the simulated car.
+                listenMs = if (mock) MOCK_LISTEN_MS else LISTEN_MS,
+                onProgress = { text -> _ui.update { it.copy(message = text) } },
+            )
             var setup = prefs.setup(key)
             if (setup == null) {
                 val passed = pending?.takeIf { confirm && it.first == key }?.second
                 if (passed == null) {
                     // Lock 3: the first connection only checks, then stops and waits for one tap.
-                    _ui.update { it.copy(status = LinkStatus.CHECKING, message = "First connection: checking the codes (listen-only)…") }
-                    when (val outcome = session.firstCheck()) {
+                    _ui.update { it.copy(status = LinkStatus.CHECKING, message = "First connection: listening first, nothing is sent to the car…") }
+                    when (val outcome = session.firstCheck(listenFirst = listen)) {
+                        is CheckOutcome.Heard -> _ui.update {
+                            it.copy(
+                                status = LinkStatus.CHECK_HEARD,
+                                check = outcome,
+                                message = "Traffic heard while listening. No read request was sent. Choose: continue with read requests, or stop and send the command log.",
+                            )
+                        }
                         is CheckOutcome.Passed -> {
                             pending = key to outcome
                             _ui.update {
@@ -214,5 +231,7 @@ class VehicleConnection @Inject constructor(
     private companion object {
         const val TAG = "ajNavCarLink"
         const val MOCK_ADDRESS = "mock"
+        const val LISTEN_MS = 30_000L
+        const val MOCK_LISTEN_MS = 5_000L
     }
 }

@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 fun interface CarResponder {
     /** The reply text (without the `>` prompt) to one validated command. */
     fun reply(command: String): String
+
+    /** What the adapter hears in monitor mode (D44); empty = the car network is silent at the socket. */
+    fun monitor(): String = ""
 }
 
 /**
@@ -27,6 +30,11 @@ class SimulatedAdapterLink(
     override suspend fun exchange(validatedCommand: String, timeoutMs: Long): String {
         delay(replyDelayMs)
         return responder.reply(validatedCommand) + "\r\r>"
+    }
+
+    override suspend fun monitor(durationMs: Long): String {
+        delay(durationMs)
+        return responder.monitor() + "\rSTOPPED\r\r>"
     }
 
     override suspend fun shutdown() {

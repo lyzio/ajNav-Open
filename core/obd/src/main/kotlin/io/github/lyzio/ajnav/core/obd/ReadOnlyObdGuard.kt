@@ -32,6 +32,17 @@ class ReadOnlyObdGuard private constructor(
         return normalised
     }
 
+    /**
+     * Passive listening (design v1.5.9, D44): the adapter's monitor mode [LISTEN_COMMAND] only
+     * records traffic already on the car's network and sends nothing to the car. It is allowed
+     * here and nowhere else: [validateOrThrow] always refuses it, so it can't appear in polling.
+     */
+    fun validateListenOrThrow(command: String): String {
+        val normalised = normalise(command)
+        if (normalised != LISTEN_COMMAND) throw BlockedCommandException(command, "only $LISTEN_COMMAND may be used for listening")
+        return normalised
+    }
+
     fun isAllowed(command: String): Boolean = try {
         validateOrThrow(command)
         true
@@ -40,6 +51,9 @@ class ReadOnlyObdGuard private constructor(
     }
 
     companion object {
+        /** Adapter monitor mode: listen only, no requests to the car (D44). Never valid in [validateOrThrow]. */
+        const val LISTEN_COMMAND = "ATMA"
+
         /** Services that must never be sent (design §4.3 B, lock 2 list). */
         val BLOCKED_SERVICES: Set<String> = setOf(
             "03", "07", "19", // fault codes (DTC) – out of scope
@@ -80,7 +94,7 @@ class ReadOnlyObdGuard private constructor(
 
         /** Builds the guard for one car profile. Throws if the profile declares anything not allowed. */
         fun forProfile(profile: VehiclePidProfile): ReadOnlyObdGuard {
-            val all = profile.codeVariants.flatMap { v -> v.setupCommands + v.reads.map { it.command } }
+            val all = profile.codeVariants.flatMap { v -> v.setupCommands + v.listenSetup + v.reads.map { it.command } }
             val normalised = all.map { cmd ->
                 val n = normalise(cmd)
                 shapeProblem(n)?.let {

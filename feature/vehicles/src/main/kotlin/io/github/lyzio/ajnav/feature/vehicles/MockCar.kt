@@ -20,6 +20,12 @@ class MockCar(
 
     @Volatile var injectErrorReply: Boolean = false
 
+    /**
+     * Passive listening (D44): false = nothing reaches the OBD socket (what we expect on the Fiat,
+     * behind its security gateway); true = some broadcast frames are heard, to test that path.
+     */
+    @Volatile var broadcasts: Boolean = false
+
     private var socPercent = startSocPercent
     private var tempC = startTempC
     private var lastMs: Long? = null
@@ -50,6 +56,16 @@ class MockCar(
             command == "22A00A" -> single("62A00A", ByteArray(2).also { putU16(it, 0, (currentA * 20).roundToInt() + 32768) })
             else -> "NO DATA"
         }
+    }
+
+    override fun monitor(): String {
+        if (!broadcasts) return ""
+        return listOf(
+            "18FF10AA0102030405060708",
+            "18FF10AA0102030405060709",
+            "18FEF1220A0B0C0D",
+            "0CF00400FF7DFF",
+        ).joinToString("\r")
     }
 
     private fun advance() {

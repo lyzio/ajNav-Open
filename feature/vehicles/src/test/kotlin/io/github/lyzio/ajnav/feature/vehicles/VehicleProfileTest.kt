@@ -65,7 +65,7 @@ class VehicleProfileTest {
         val car = MockCar()
         val link = SimulatedAdapterLink(ReadOnlyObdGuard.forProfile(MockVehicleProfile), car, replyDelayMs = 0)
         val log = CommandLog()
-        val session = ObdSession(link, MockVehicleProfile, log, pauseMs = 0)
+        val session = ObdSession(link, MockVehicleProfile, log, pauseMs = 0, listenMs = 0)
         val check = session.firstCheck() as CheckOutcome.Passed
         assertEquals(emptyList<Measurement>(), check.missing)
         val soc = check.found[Measurement.SOC]!!.value!!
@@ -85,5 +85,13 @@ class VehicleProfileTest {
         assertTrue("an error reply must disconnect", stop is StopReason.Unexpected)
         assertEquals(5, seen.size)
         assertTrue(seen.all { it.socPercent != null && it.hvVoltage != null && it.powerKw != null })
+    }
+
+    @Test
+    fun mockCarThatBroadcastsStopsTheCheckBeforeAnyReadRequest() = runBlocking {
+        val car = MockCar().apply { broadcasts = true }
+        val link = SimulatedAdapterLink(ReadOnlyObdGuard.forProfile(MockVehicleProfile), car, replyDelayMs = 0)
+        val out = ObdSession(link, MockVehicleProfile, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck()
+        assertTrue(out is io.github.lyzio.ajnav.core.obd.CheckOutcome.Heard)
     }
 }

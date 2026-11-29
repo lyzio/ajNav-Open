@@ -54,6 +54,7 @@ class CarLinkViewModel @Inject constructor(
     fun connect() = connection.connect()
     fun connectMock() = connection.connectMock()
     fun startLiveData() = connection.startLiveData()
+    fun continueWithReadRequests() = connection.continueWithReadRequests()
     fun disconnect() = connection.disconnect()
     fun simulateErrorReply() = connection.simulateErrorReply()
 

@@ -17,6 +17,13 @@ interface AdapterLink {
      */
     suspend fun send(command: String, timeoutMs: Long): String
 
+    /**
+     * Passive listening (D44): puts the adapter in monitor mode ([ReadOnlyObdGuard.LISTEN_COMMAND])
+     * for [durationMs], then stops it with a lone carriage return, and returns everything heard.
+     * Nothing is sent to the car. The guard's listen check runs first, inside this function.
+     */
+    suspend fun listen(durationMs: Long): String
+
     /** False once the link has dropped or [shutdown] was called. */
     val connected: StateFlow<Boolean>
 
@@ -35,6 +42,14 @@ abstract class GuardedAdapterLink(private val guard: ReadOnlyObdGuard) : Adapter
         return exchange(wire, timeoutMs)
     }
 
-    /** Writes an already validated command and waits for the reply. */
+    final override suspend fun listen(durationMs: Long): String {
+        guard.validateListenOrThrow(ReadOnlyObdGuard.LISTEN_COMMAND)
+        return monitor(durationMs)
+    }
+
+    /** Sends an already validated command to the adapter and waits for the reply. */
     protected abstract suspend fun exchange(validatedCommand: String, timeoutMs: Long): String
+
+    /** Runs the adapter's monitor mode for [durationMs] and returns what was heard. */
+    protected abstract suspend fun monitor(durationMs: Long): String
 }

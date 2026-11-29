@@ -34,6 +34,18 @@ data class CodeVariant(
     val replyHeaderHexLength: Int?,
 ) {
     fun readsFor(m: Measurement): List<ObdCommand> = reads.filter { it.measurement == m }
+
+    /** The adapter's protocol command in [setupCommands] (e.g. ATSP7). */
+    val protocolCommand: String? get() = setupCommands.firstOrNull { it.startsWith("ATSP") }
+
+    /**
+     * Adapter setup for passive listening on this variant's network (D44): reset, no echo, no
+     * spaces, headers on (to tell senders apart) and the protocol. Adapter settings only.
+     */
+    val listenSetup: List<String> get() = listOfNotNull("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", protocolCommand)
+
+    /** CAN ID length in reply lines with headers on: 8 hex digits for 29-bit (ATSP7/9), else 3. */
+    val idHexLength: Int get() = if (protocolCommand == "ATSP7" || protocolCommand == "ATSP9") 8 else 3
 }
 
 /**

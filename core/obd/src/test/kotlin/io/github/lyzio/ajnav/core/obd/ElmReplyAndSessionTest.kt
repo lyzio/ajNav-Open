@@ -79,11 +79,11 @@ class ElmReplyAndSessionTest {
                 else -> "?"
             }
         }
-        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0).firstCheck()
+        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck()
         out as CheckOutcome.Passed
         assertEquals(42f, out.found[Measurement.SOC]!!.value)
         assertTrue(Measurement.BATTERY_TEMP in out.missing)
-        assertTrue("every command sent must be declared", link.sent.all { it in guard.allowed })
+        assertTrue("every command sent must be declared", link.sent.all { it in guard.allowed || it == ReadOnlyObdGuard.LISTEN_COMMAND })
     }
 
     @Test
@@ -97,7 +97,7 @@ class ElmReplyAndSessionTest {
                 else -> "62A00900000000000000000000"
             }
         }
-        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0).firstCheck()
+        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck()
         assertTrue(out is CheckOutcome.Stopped)
         assertEquals("nothing is sent after the unexpected reply", "22A010", link.sent.last())
     }
@@ -106,7 +106,7 @@ class ElmReplyAndSessionTest {
     fun firstCheckStopsWhenTheAdapterRefusesSetup() = runBlocking {
         val guard = ReadOnlyObdGuard.forProfile(TestProfiles.simple)
         val link = RecordingLink(guard) { cmd -> if (cmd == "ATZ") "ELM327 v1.4b" else "?" }
-        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0).firstCheck()
+        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck()
         assertTrue(out is CheckOutcome.Stopped)
         assertEquals(listOf("ATZ", "ATE0"), link.sent)
     }
@@ -122,7 +122,7 @@ class ElmReplyAndSessionTest {
                 else -> "NO DATA"
             }
         }
-        val out = ObdSession(link, twoVariants, CommandLog(), pauseMs = 0).firstCheck() as CheckOutcome.Passed
+        val out = ObdSession(link, twoVariants, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck() as CheckOutcome.Passed
         assertEquals("t2", out.variant.id)
         assertEquals("soc_b", out.toSetup("two").commandIds[Measurement.SOC])
     }
@@ -141,7 +141,7 @@ class ElmReplyAndSessionTest {
         }
         val setup = SavedSetup("test", "t1", mapOf(Measurement.SOC to "soc"))
         var rounds = 0
-        val stop = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0).poll(setup) { rounds++ }
+        val stop = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).poll(setup) { rounds++ }
         assertTrue(stop is StopReason.Unexpected)
         assertEquals(4, rounds)
     }
@@ -151,7 +151,7 @@ class ElmReplyAndSessionTest {
         val guard = ReadOnlyObdGuard.forProfile(TestProfiles.simple)
         val link = RecordingLink(guard) { cmd -> if (cmd == "ATZ") "ELM327" else if (cmd.startsWith("AT")) "OK" else "NO DATA" }
         val setup = SavedSetup("test", "t1", mapOf(Measurement.SOC to "soc"))
-        val stop = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0).poll(setup) { }
+        val stop = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).poll(setup) { }
         assertTrue(stop is StopReason.CarQuiet)
     }
 
@@ -171,8 +171,57 @@ class ElmReplyAndSessionTest {
             }
         }
         val setup = SavedSetup("test", "t1", mapOf(Measurement.SOC to "soc"))
-        val stop = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0).poll(setup) { }
+        val stop = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).poll(setup) { }
         assertTrue(stop is StopReason.LinkLost)
+    }
+
+    // ---------------------------------------------------------------- passive listening (D44)
+
+    @Test
+    fun listeningComesFirstAndNothingIsAskedWhenTrafficIsHeard() = runBlocking {
+        val guard = ReadOnlyObdGuard.forProfile(twoVariants)
+        val link = RecordingLink(guard, heard = "18FF10AA0102030405\r18FF10AA0102030406\r18FEF122AABB") { cmd ->
+            if (cmd == "ATZ") "ELM327 v1.4b" else if (cmd.startsWith("AT")) "OK" else "62A01000002A"
+        }
+        val out = ObdSession(link, twoVariants, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck() as CheckOutcome.Heard
+        assertEquals("both network types are listened to", 2, link.listens)
+        val first = out.traffic.first()
+        assertEquals(3, first.messages)
+        assertEquals(2, first.senders)
+        assertTrue("no read request may be sent", link.sent.none { it.startsWith("22") || it.startsWith("01") })
+        assertTrue("listening uses headers on and each protocol", link.sent.containsAll(listOf("ATH1", "ATSP7", "ATSP6")))
+    }
+
+    @Test
+    fun nothingHeardContinuesWithReadRequests() = runBlocking {
+        val guard = ReadOnlyObdGuard.forProfile(TestProfiles.simple)
+        val link = RecordingLink(guard, heard = "") { cmd ->
+            if (cmd == "ATZ") "ELM327 v1.4b" else if (cmd.startsWith("AT")) "OK" else if (cmd == "22A010") "62A01000002A" else "NO DATA"
+        }
+        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck()
+        assertTrue(out is CheckOutcome.Passed)
+        val firstRead = link.sent.indexOfFirst { it.startsWith("22") }
+        assertTrue("listening happens before any read request", link.sent.indexOf("ATMA") in 0 until firstRead)
+    }
+
+    @Test
+    fun userCanSkipListeningAfterTrafficWasHeard() = runBlocking {
+        val guard = ReadOnlyObdGuard.forProfile(TestProfiles.simple)
+        val link = RecordingLink(guard, heard = "18FF10AA01") { cmd ->
+            if (cmd == "ATZ") "ELM327 v1.4b" else if (cmd.startsWith("AT")) "OK" else if (cmd == "22A010") "62A01000002A" else "NO DATA"
+        }
+        val out = ObdSession(link, TestProfiles.simple, CommandLog(), pauseMs = 0, listenMs = 0).firstCheck(listenFirst = false)
+        assertTrue(out is CheckOutcome.Passed)
+        assertEquals(0, link.listens)
+    }
+
+    @Test
+    fun monitorSummaryCountsMessagesAndSenders() {
+        val h = MonitorSummary.summarise("11-bit", "ATMA\r1A0 01 02 03\r1A0 04 05 06\r2B4 00 11\rBUFFER FULL\r>", 3)
+        assertEquals(3, h.messages)
+        assertEquals(2, h.senders)
+        assertTrue(h.overflowed)
+        assertTrue(MonitorSummary.summarise("x", "\rSTOPPED\r>", 3).heardAnything.not())
     }
 
     @Test
@@ -187,8 +236,18 @@ class ElmReplyAndSessionTest {
         assertEquals(16f, m.averageKwhPer100Km()!!, 0.01f)
     }
 
-    private class RecordingLink(guard: ReadOnlyObdGuard, val answer: (String) -> String) : GuardedAdapterLink(guard) {
+    private class RecordingLink(
+        guard: ReadOnlyObdGuard,
+        val heard: String = "",
+        val answer: (String) -> String,
+    ) : GuardedAdapterLink(guard) {
         val sent = ArrayList<String>()
+        var listens = 0
+        override suspend fun monitor(durationMs: Long): String {
+            listens++
+            sent += "ATMA"
+            return heard + "\rSTOPPED\r>"
+        }
         private val _connected = MutableStateFlow(true)
         override val connected: StateFlow<Boolean> = _connected
         fun drop() {

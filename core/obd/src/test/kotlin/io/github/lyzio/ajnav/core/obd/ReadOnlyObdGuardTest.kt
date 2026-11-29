@@ -119,6 +119,8 @@ class ReadOnlyObdGuardTest {
             writes++
             return "62A01000002A\r>"
         }
+        override suspend fun monitor(durationMs: Long): String = ""
+
         override suspend fun shutdown() = Unit
     }
 }
