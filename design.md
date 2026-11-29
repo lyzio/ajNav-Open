@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.5.6)
+# Software Design Document (SDD): ajNav (v1.5.7)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -142,8 +142,8 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
 
 
 #### C. NOBIL-cache (`NobilCacheRepository` + GitHub-jobb)
-* **Exportjobb (GitHub Actions, schemalagt 1 gång/dygn):** Anropar `https://nobil.no/api/server/datadump.php` med `countrycode=SWE` och `NOR`, `format=json`, `file=false`. Behåller bara fält som appen behöver: id (`International_id`), namn, position, adress/ort, ägare, antal laddpunkter, öppet dygnet runt, tillgänglighet (publik), samt per laddpunkt: kontakttyp, effekt och laddläge. Publiceras som en komprimerad fil med datum och attribution ("NOBIL.no, CC BY 4.0") på en separat gren **`data`** (beslut 2026-11-26), så att `master` slipper dagliga bot-commits. Misslyckas hämtningen behålls gårdagens fil.
-* **Appen:** Laddar ner filen högst 1 gång/dygn (bara om den är ny), sparar i Room bredvid OCM-cachen och fungerar offline. Ingen NOBIL-nyckel i appen.
+* **Exportjobb (GitHub Actions, schemalagt 1 gång/månad, kan även startas för hand):** Anropar `https://nobil.no/api/server/datadump.php` med `countrycode=SWE` och `NOR`, `format=json`, `file=false`. Behåller bara fält som appen behöver: id (`International_id`), namn, position, adress/ort, ägare, antal laddpunkter, öppet dygnet runt, tillgänglighet (publik), samt per laddpunkt: kontakttyp, effekt och laddläge. Publiceras som en komprimerad fil med datum och attribution ("NOBIL.no, CC BY 4.0") på en separat gren **`data`** (beslut 2026-11-26), så att `master` slipper bot-commits (beslut 2026-11-29: månadsvis räcker, eftersom NOBIL-datan är statisk). Misslyckas hämtningen behålls föregående fil.
+* **Appen:** Kontrollerar filen högst 1 gång/dygn och laddar bara ner den om den är ny, sparar i Room bredvid OCM-cachen och fungerar offline. Ingen NOBIL-nyckel i appen.
 * **Sammanslagning med OCM:** I Sverige och Norge vinner NOBIL. En OCM-station och en NOBIL-station räknas som samma om de ligger inom ca 50 m och har liknande ägare/operatör; pris-text från OCM behålls då på den sammanslagna stationen. Utanför SE/NO används bara OCM.
 * **Attribution:** "Laddstationsdata: NOBIL.no (CC BY 4.0)" i laddarvyn och under Om/Inställningar.
 * **Integritet:** Appen hämtar filen från GitHub; inga användardata skickas. Integritetspolicyn nämner GitHub som nedladdningskälla.
@@ -237,6 +237,7 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 
 ## 6. Ändringslogg
 * **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
+* **v1.5.7 (2026-11-29):** NOBIL-exporten körs månadsvis i stället för dagligen (4.4 C).
 * **v1.5.5 (2026-11-29):** Enova live-status flyttas från v0.4 till v0.5. Testresa för NOBIL/laddare i v0.4: Malmö–Stockholm.
 * **v1.5.4 (2026-11-26):** Adresssökning: beslut om tre åtgärder, Lantmäteriet som BYOK (se 4.7 C). Sökordning Photon → Lantmäteriet → Mapbox. Se v1.5.3 för övrigt.
 * **v1.5.3 (2026-11-26):** Fler v0.3-fynd till v0.4: banderollfärg efter vägtyp (grön motorväg, blå allmän väg, gul avfartsruta), Auto-tema efter bilens dag/natt med växling under pågående rutt, samt bättre adresssökning efter en gårdsadress som inte hittades (reservkälla Mapbox, nål på kartan, utredning av Lantmäteriet).
