@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.5.8)
+# Software Design Document (SDD): ajNav (v1.5.9)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -99,6 +99,10 @@ Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` d
 * **Förtydliganden (beslut 2026-11-29, v1.5.8):**
   * **All återanslutning kräver tryck.** Även när bilen stängs av (bilen slutar svara, `NO DATA`, timeout) eller Bluetooth-länken bryts kopplar appen från och väntar på att användaren trycker *Anslut*. Ingen automatisk återanslutning. (Acceptanstestet i v0.4 ändras därefter: "återansluter efter ett tryck".)
   * **Första anslutningen är bara en kontroll.** Mot en ny adapter/profil skickas uppsättningskommandona och en läsning per kod. Svaren visas tillsammans med kommandologgen; appen stannar och användaren trycker en gång på *Starta livedata*. Därefter ansluter appen normalt. "Inte tillgänglig"-svar för en kod (`NO DATA`, `7F 22 31`/`12`/`11`) räknas inte som oväntade utan gör att nästa kod/variant provas.
+  * **Passiv lyssning först (beslut 2026-11-29, v1.5.9):** Appen skriver aldrig till bilen; den skickar adapterns uppsättningskommandon och därefter endast läsfrågor (tjänst `22`/`01`). Ägaren vill i första hand bara lyssna. Därför börjar första-anslutningskontrollen med **30 s passiv lyssning per protokollvariant** (29-bit `ATSP7`, sedan 11-bit `ATSP6`, med `ATH1` för att se avsändar-ID): adaptern sätts i övervakningsläge `ATMA` och skickar då **inga frågor till bilen**, den registrerar bara trafik som redan finns på bussen. Övervakningen stoppas med ett tomt tecken (vagnretur) till adaptern. `ATMA` och stopptecknet tillåts av spärren **endast** i detta lyssningssteg, aldrig under polling. Resultat:
+    * **Inget hört** (troligt, eftersom Stellantis säkerhetsgateway normalt inte släpper igenom batteritrafik till OBD-uttaget): kontrollen fortsätter med läsfrågorna som tidigare.
+    * **Trafik hörd:** appen visar "hörde N meddelanden från M moduler", sparar ID:n och exempel i kommandologgen och **stannar**. Användaren väljer: *Fortsätt med läsfrågor* eller *Stoppa* (och skickar loggen så att batterimeddelandena kan avkodas; avkodning av passiv trafik är ett senare beslut, tidigast v0.5).
+    * Ordval: dokumentation och appens texter säger "skicka läsfråga", inte "skriva", om kommandon till bilen.
   * **Modulindelning:** `:core:obd` är ren Kotlin (spärr, kommandotyper, session, kommandologg, simulerad bil) och kan testas utan Android. `:core:obd-ble` innehåller `ObdBleManager` (Nordic BLE), vars enda sändfunktion är den spärrade `send()` i basklassen `GuardedAdapterLink`.
 
 #### C. Utbytbara Bilprofiler (`VehiclePidProfile`)
@@ -242,6 +246,7 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 ---
 
 ## 6. Ändringslogg
+* **v1.5.9 (2026-11-29):** Första-anslutningskontrollen börjar med 30 s passiv lyssning (`ATMA`, inga frågor till bilen) per protokollvariant; hörs trafik stannar appen och användaren väljer om läsfrågor ska skickas. `ATMA` + stopptecken tillåts bara i lyssningssteget. Ordval "läsfråga" i stället för "skriva" (4.3 B).
 * **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B). Spärren blockerar även `22 F180`–`F19F` (VIN m.m.).
 * **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
 * **v1.5.7 (2026-11-29):** NOBIL-exporten körs månadsvis i stället för dagligen (4.4 C).
