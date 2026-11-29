@@ -8,6 +8,10 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Version code (design v1.6.1, D46): never reused. CI sets 1000 + its run number, so every
+// build gets a new, higher code. Local builds get 5 and are never uploaded to Play.
+val ciVersionCode: Int? = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 1000 + it }
+
 android {
     namespace = "io.github.lyzio.ajnav"
     compileSdk = 36
@@ -16,8 +20,8 @@ android {
         applicationId = "io.github.lyzio.ajnav"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3"
+        versionCode = ciVersionCode ?: 5
+        versionName = "0.4"
     }
 
     // Play upload key (v0.2.1). CI writes the keystore from GitHub secrets; it is never committed.
@@ -68,6 +72,8 @@ dependencies {
     implementation(project(":feature:navigation"))
     implementation(project(":feature:charging"))
     implementation(project(":feature:vehicles"))
+    implementation(project(":core:obd"))
+    implementation(project(":core:obd-ble"))
 
     implementation(libs.mapbox.navigation)
     implementation(libs.mapbox.maps.androidauto)

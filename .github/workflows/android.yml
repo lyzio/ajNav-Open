@@ -1,7 +1,10 @@
 name: Android build
 
+# Design v1.6.2: runs by itself only on master, to save runs. Any other branch can be built by
+# hand: Actions → Android build → Run workflow → choose the branch.
 on:
   push:
+    branches: [master]
   workflow_dispatch:
 
 jobs:
@@ -23,10 +26,18 @@ jobs:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Unit tests (charging planner, prices, weather parser, car profiles)
+      - name: Car-safety locks (read-only guard, profiles, adapter access scan) – build breaks on failure
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest :feature:vehicles:test
+        run: ./gradlew --no-daemon --stacktrace :core:obd:test :feature:vehicles:test
+
+      - name: Unit tests (charging planner, prices, NOBIL merge, weather parser, spoken road numbers, banner text)
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+
+      - name: NOBIL export script tests
+        run: python3 -m unittest discover tools/nobil-export
 
       - uses: actions/upload-artifact@v6
         if: failure()
@@ -54,6 +65,9 @@ jobs:
             exit 1
           fi
           echo "OK: no Google Play Services dependencies (apart from the approved Mapbox Cronet exception)."
+
+      - name: Version code for this build (never reused, design v1.6.1)
+        run: echo "::notice::versionCode $((1000 + GITHUB_RUN_NUMBER)) (1000 + run $GITHUB_RUN_NUMBER), branch $GITHUB_REF_NAME"
 
       - name: Build signed release bundle for Google Play
         env:

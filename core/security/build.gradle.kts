@@ -15,6 +15,7 @@ val localProps = Properties().apply {
 }
 val devMapboxToken: String = localProps.getProperty("MAPBOX_PUBLIC_TOKEN") ?: ""
 val devOcmKey: String = localProps.getProperty("OCM_API_KEY") ?: ""
+val devLantmaterietKey: String = localProps.getProperty("LANTMATERIET_API_KEY") ?: ""
 
 android {
     namespace = "io.github.lyzio.ajnav.core.security"
@@ -23,6 +24,7 @@ android {
         minSdk = 26
         buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$devMapboxToken\"")
         buildConfigField("String", "OCM_API_KEY", "\"$devOcmKey\"")
+        buildConfigField("String", "LANTMATERIET_API_KEY", "\"$devLantmaterietKey\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {

@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.5.7)
+# Software Design Document (SDD): ajNav (v1.6.2)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -22,6 +22,8 @@
 * **Lokal lagring:** Room (SQLite) + Jetpack DataStore (krypterad lagring för API-nycklar).
 * **Dependency Injection:** Hilt.
 * **Bygge (CI):** GitHub Actions bygger APK vid varje push (repot är publikt). `MAPBOX_DOWNLOADS_TOKEN` läggs som GitHub-secret om Mapbox kräver det. CI kontrollerar även att inga `com.google.android.gms`-beroenden finns i appen.
+  * **Versionskod (beslut 2026-11-29, v1.6.1):** En versionskod får aldrig återanvändas (Google Play nekar uppladdning: "Versionskoden 4 har redan använts"). Versionskoden sätts därför **automatiskt i CI: 1000 + körningsnumret** för arbetsflödet *Android build* (`GITHUB_RUN_NUMBER`), så varje bygge får en ny, alltid högre kod. Versionsnamnet (0.4, 0.5 …) sätts fortfarande för hand. Lokala byggen utan CI får koden 5 och laddas aldrig upp.
+  * **CI bara på `master` (beslut 2026-11-29, v1.6.2):** För att spara körningar startar arbetsflödet *Android build* automatiskt bara vid push till `master`. Andra grenar byggs bara när ägaren startar körningen för hand (Actions → Android build → Run workflow → välj gren), t.ex. för att kontrollera en gren före merge. NOBIL-jobbet körs på schema från `master`.
 * **Appens språk:** Engelska.
 * **UI-tema (LyzLarm-paletten, från UI-mockup 2026-11-25):** Mörkt tema. Bakgrund `#1B2F33`, kort `#243D42`, kantlinjer `#2C474D`, aktiv/nästa sväng `#006266`, rutt/framsteg `#4FB3A9`, bilmarkör/CTA `#ED4C67`, text `#D3DEE0`/`#EEF3F3`, dämpad text `#A9BCC0`. Mörk kartstil, turkos ruttlinje, korallröd bilmarkör.
   * *Obs Android Auto (v0.2):* Bilskärmen tillåter endast Googles fasta mallar. Karta, rutt och bilmarkör kan stylas fritt; svängkort, ETA-fält och listor följer Android Autos egen layout.
@@ -87,15 +89,23 @@ Rena domänmodeller utan Android-beroenden:
 
 #### B. Hårdvarunära Read-Only- & minimal-spärr (`ReadOnlyObdGuard`)
 Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` direkt innan BLE-skrivning. Spärren är en **exakt vitlista** – allt som inte uttryckligen står här blockeras:
-* **Tillåtna AT/ST-kommandon (endast adapter-uppsättning):** `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH1`, `ATSP6`, samt `ATSH xxx` (endast headers som aktiv bilprofil deklarerar).
+* **Tillåtna AT/ST-kommandon (endast adapter-uppsättning):** `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATH1`, `ATSP6`, `ATSP7`, samt `ATSH`, `ATCP`, `ATFCSH` och `ATCRA` (endast med de exakta värden som aktiv bilprofil deklarerar). *(v1.5.8, beslut 2026-11-29: `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` tillkommer för Fiat 500e:s 29-bitars CAN. Alla är adapterinställningar som aldrig når bilen som kommandon.)*
 * **Tillåtna OBD2/UDS-tjänster:** Endast `01` (Live data) och `22` (UDS ReadDataByIdentifier) – och **endast de exakta kommandon som finns i aktiv bilprofils `pollingCommands`** (laddnings-, förbruknings- och navigeringsdata).
-* **Uttryckligen utanför scope (blockeras):** `03`/`07`/`19` (felkoder/DTC), `09` (VIN/Fordonsinfo), `ATRV` (12V-spänning).
+* **Uttryckligen utanför scope (blockeras):** `03`/`07`/`19` (felkoder/DTC), `09` (VIN/Fordonsinfo), `ATRV` (12V-spänning). *(v1.5.8)* Även tjänst `22` mot identifierarna `F180`–`F19F` (ECU- och fordonsidentitet, bl.a. VIN `F190`) blockeras, oavsett vad en bilprofil deklarerar.
 * **Explicit blockerade tjänster:** `04` (Clear DTC), `10` (DiagnosticSessionControl – appen stannar alltid i säker Default Session `0x01`), `11` (ECUReset), `14` (ClearDiagnosticInformation), `27` (SecurityAccess), `2E`/`3D` (Write), `2F`/`31` (IO/Routine Control), `34`/`36`/`37` (Flashing).
 * **Flera lås (beslut 2026-11-29, v0.4):** Vitlistan ensam räcker inte; fyra lager skyddar bilen:
   1. **Lås vid sändpunkten:** `ReadOnlyObdGuard` ligger *inuti* den enda funktion som kan skriva till adaptern (`ObdBleManager`-sändaren). Inget annat kodstycke kan skicka, och ingen anropare kan hoppa över kontrollen.
   2. **Byggbrytande tester:** CI misslyckas om ett kommando utanför vitlistan kan skapas, om någon annan kod än den skyddade sändaren pratar med adaptern, eller om en blockerad tjänst (`04`, `10`, `11`, `14`, `27`, `2E`, `3D`, `2F`, `31`, `34`, `36`, `37`, `03`, `07`, `19`, `09`, `ATRV`) någonsin accepteras.
   3. **Lyssna-först vid första anslutning:** Mot en ny bil/profil skickas bara adapterns uppsättningskommandon och första läsbegäran; appen stannar vid första oväntade svar. **Kommandologg** i Inställningar visar varje skickat kommando och svar.
   4. **Automatisk frånkoppling:** Vid felsvar från bilen eller onormalt beteende kopplar appen från och återansluter bara när användaren trycker.
+* **Förtydliganden (beslut 2026-11-29, v1.5.8):**
+  * **All återanslutning kräver tryck.** Även när bilen stängs av (bilen slutar svara, `NO DATA`, timeout) eller Bluetooth-länken bryts kopplar appen från och väntar på att användaren trycker *Anslut*. Ingen automatisk återanslutning. (Acceptanstestet i v0.4 ändras därefter: "återansluter efter ett tryck".)
+  * **Första anslutningen är bara en kontroll.** Mot en ny adapter/profil skickas uppsättningskommandona och en läsning per kod. Svaren visas tillsammans med kommandologgen; appen stannar och användaren trycker en gång på *Starta livedata*. Därefter ansluter appen normalt. "Inte tillgänglig"-svar för en kod (`NO DATA`, `7F 22 31`/`12`/`11`) räknas inte som oväntade utan gör att nästa kod/variant provas.
+  * **Passiv lyssning först (beslut 2026-11-29, v1.5.9):** Appen skriver aldrig till bilen; den skickar adapterns uppsättningskommandon och därefter endast läsfrågor (tjänst `22`/`01`). Ägaren vill i första hand bara lyssna. Därför börjar första-anslutningskontrollen med **30 s passiv lyssning per protokollvariant** (29-bit `ATSP7`, sedan 11-bit `ATSP6`, med `ATH1` för att se avsändar-ID): adaptern sätts i övervakningsläge `ATMA` och skickar då **inga frågor till bilen**, den registrerar bara trafik som redan finns på bussen. Övervakningen stoppas med ett tomt tecken (vagnretur) till adaptern. `ATMA` och stopptecknet tillåts av spärren **endast** i detta lyssningssteg, aldrig under polling. Resultat:
+    * **Inget hört** (troligt, eftersom Stellantis säkerhetsgateway normalt inte släpper igenom batteritrafik till OBD-uttaget): kontrollen fortsätter med läsfrågorna som tidigare.
+    * **Trafik hörd:** appen visar "hörde N meddelanden från M moduler", sparar ID:n och exempel i kommandologgen och **stannar**. Användaren väljer: *Fortsätt med läsfrågor* eller *Stoppa* (och skickar loggen så att batterimeddelandena kan avkodas; avkodning av passiv trafik är ett senare beslut, tidigast v0.5).
+    * Ordval: dokumentation och appens texter säger "skicka läsfråga", inte "skriva", om kommandon till bilen.
+  * **Modulindelning:** `:core:obd` är ren Kotlin (spärr, kommandotyper, session, kommandologg, simulerad bil) och kan testas utan Android. `:core:obd-ble` innehåller `ObdBleManager` (Nordic BLE), vars enda sändfunktion är den spärrade `send()` i basklassen `GuardedAdapterLink`.
 
 #### C. Utbytbara Bilprofiler (`VehiclePidProfile`)
 ```kotlin
@@ -114,7 +124,9 @@ interface VehiclePidProfile {
 * **Standardprofil 1: `Fiat500e2021Profile`**
   * Massa: `1465f` kg (inkl. förare). Kapacitet: `37.3f` kWh netto (`42.0f` kWh brutto). Optimal batteritemp: `20.0f` °C. Coldgate-tröskel: `15.0f` °C.
   * **3-stegs laddkurva:** `0–50 % -> 85 kW`, `50–80 % -> 55 kW`, `80–100 % -> 20 kW`.
-  * Protokoll: `ATSP6` (ISO 15765-4 CAN 11/500).
+  * **Två kodvarianter (beslut 2026-11-29, v1.5.8):** Ägare av Fiat 500e (2020+) rapporterar att bilen använder 29-bitars CAN med andra koder än nedanstående variant B. Variant A provas först, variant B är reserv ("alt."). Båda verifieras i bilen (D4); formlerna är obekräftade.
+  * **Variant A (community, provas först):** `ATSP7` (ISO 15765-4 CAN 29/500), `ATH0`, `ATCP18`, `ATSHDA44F1`, `ATFCSH18DA44F1`, `ATCRA18DAF144`. Polling (UDS `22`): SoC `22 A0 10`, batteritemp `22 A0 09`, HV-spänning `22 A0 11`, HV-ström `22 A0 0A`.
+  * **Variant B (designens ursprungliga, "alt."):** Protokoll `ATSP6` (ISO 15765-4 CAN 11/500), `ATH1`.
   * Polling (UDS Service `22` mot BECM `ATSH 7E4`):
     * Display SoC (%): `22 20 02` (alt. `22 01 01`)
     * HV Battery Temp (°C): `22 20 05`
@@ -221,6 +233,17 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
   * **Logoskärm i bilen (beslut 2026-11-26):** Knapp i bilens åtgärdsrad, *Dölj karta* / *Visa karta*, endast i fri körning (ingen aktiv rutt). Kartan ersätts av en mörk yta med ajNav-logotypen och hastighetsmärket (hastighet + gräns). Framtid: aktuell batterinivå och beräknad räckvidd (v0.4–v0.5). Startas en rutt (från bil eller telefon) visas kartan automatiskt igen.
   * **Notiser (`CarToast`):** Varning vid trafikstörning framåt (Trafikverket) eller om batteriet beräknas nå `< 8 %` före planerat stopp.
 
+### 4.8 Reseläge (`TravelModeController`, v0.5, beslut 2026-11-29)
+Inspirerat av ett annat elbilsnavigeringsprojekt. **Utan rutt och utan att skriva något** visar appen platserna framför bilen och laddmöjligheterna vid var och en.
+* **Vägar:** motorvägar **och** större vägar (E-vägar, riksvägar; Mapbox vägklass `motorway`, `trunk` och större `primary`). Inte mindre vägar.
+* **Var bilen är och vart den är på väg:** Mapbox kartmatchning över flera GPS-positioner (inte en enskild punkt) och Mapbox **Electronic Horizon** i fri körning, som räknar fram den mest sannolika vägen framåt. Electronic Horizon är en publik beta vars prissättning kan ändras och körs på användarens egen Mapbox-nyckel: **används med reserv**, dvs. är den otillgänglig eller börjar kosta stängs Reseläget av utan att något annat påverkas. Aktuella villkor kontrolleras före build brief.
+* **Platser framåt:** på motorväg avfarter och rastplatser/serviceområden (Electronic Horizons vägobjekt: trafikplatser, rastplatser, service). På större vägar orter och större korsningar. Framförhållning ca 100 km på motorväg, ca 30–50 km på större vägar (vägen framåt är osäkrare).
+* **Per plats:** närmaste snabbladdare (OCM + NOBIL, fungerar offline), **extra minuter** för stoppet (riktig rutt från vägen till laddaren och tillbaka i samma riktning, inte fågelvägen; antalet ruttanrop begränsas och cachas eftersom de räknas mot användarens Mapbox-kvot), **ankomst-SoC** och vilken laddare som är **den sista som nås**. Batterinivån tas från bilkopplingen när den är ansluten (live-SoC), annars från inskriven %.
+* **Inom gångavstånd** (ca 7 min) från laddaren: mat, toaletter, butik. Källa: **OpenStreetMap via Overpass** (nyckelfri).
+* **Tryck på en plats:** röstvägledning till laddaren och därefter tillbaka upp på vägen i rätt riktning (rutt via laddaren till en punkt på vägen efter platsen).
+* **Skärmar:** telefon och Android Auto (bilen: max 6 rader under körning).
+* **Integritet:** positioner längs vägen framåt skickas till Mapbox (ruttanrop) och laddarens position till Overpass; integritetspolicyn uppdateras före v0.5.
+
 ---
 
 ## 5. Leveransordning (versionsplan)
@@ -230,12 +253,17 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 2. **v0.2 – Android Auto:** `EvCarAppService`, `automotive_app_desc.xml`, `MainNavigationScreen`, `DestinationSearchScreen`, `QuickDestinationsScreen` (Hem/Jobb/senaste), `RoutePreviewScreen` samt synk telefon ↔ bil (se 4.7 C). *Test: direkt i den riktiga bilen (stock Android-telefon).*
 3. **v0.3 – Laddstopp utan bilkoppling:** `:feature:vehicles` (`Fiat500e2021Profile` med kapacitet och laddkurva), `:feature:charging` (`OpenChargeMapProvider`, `ChainedTariffProvider`, Room offline-cache), Open-Meteo Elevation, SMHI-väder samt `EvRoutePlannerUseCase` med **manuellt inmatad SoC %** (`TelemetrySource.MANUAL`). Flikarna Operatörer & Priser, `ChargerListScreen` i Android Auto. Dessutom från v0.2-testerna: bilpilen ritas ovanför ruttlinjen, kartteman (grön mörk + ljus, Auto/Mörk/Ljus), logoskärm i bilen samt val av röstmotor och röstspråk (se 4.7 C). Webbplatsen (GitHub Pages) flyttas till `docs/` på `master` och utökas med Hem (funktioner + skärmbilder), Färdplan/status och FAQ/support, på engelska; integritetspolicyns adress behålls. *Test: planera en verklig resa och jämför med utfallet.*
 4. **v0.4 – OBD-anslutning + NOBIL-data:** NOBIL-stationsdata för Sverige och Norge via GitHub-cache (se 4.4 C), sammanslagen med OCM och använd i laddarrankningen. Live-status via Enova flyttas till v0.5 (beslut 2026-11-29; villkoren granskas först, D30). Lantmäteriet-steget i adresssökningen är med bara om användaren har lagt in nyckel. **OBD:** `:core:obd` (`ObdBleManager`, `ReadOnlyObdGuard`), Fiat-profilens `pollingCommands`, `MockVehicleProfile`, `VehicleTelemetryService` (ForegroundService, WakeLock, BLE-behörigheter) och Dashboard-fliken med live-data. Manuell SoC finns kvar som reserv. Dessutom från v0.3-testerna: vägnummer i tal, kort instruktionstext rondellikon med rätt avfart närmare, hastighetsstyrd kartzoom med 3D-lutning, banderollfärg efter vägtyp, dark/light efter bilen med växling under rutt, samt bättre adresssökning (reservkälla, nål på kartan, utredning av Lantmäteriets adressdata) (se 4.7 C). *Test: anslut till Fiat 500e och verifiera avläsningar (inkl. PID:ar markerade "alt.").*
-5. **v0.5 – Live-planering:** NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. *Test: verkliga resor.*
+5. **v0.5 – Live-planering + Reseläge:** Reseläge utan rutt på motorvägar och större vägar (se 4.8). NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. *Test: verkliga resor.*
 6. **v1.0 – Release** efter verifierade tester i bil.
 
 ---
 
 ## 6. Ändringslogg
+* **v1.6.2 (2026-11-29):** CI körs automatiskt bara på `master`; andra grenar för hand (2 Tech stack, Bygge).
+* **v1.6.1 (2026-11-29):** Versionskoden sätts automatiskt i CI (1000 + körningsnummer) så att samma kod aldrig återanvänds (2 Tech stack, Bygge).
+* **v1.6 (2026-11-29):** Nytt Reseläge (4.8) i v0.5: platser framåt utan rutt (motorvägar + större vägar), närmaste laddare, extra minuter, ankomst-SoC, sista nåbara laddare, gångavstånd via OpenStreetMap, tryck för vägledning och tillbaka på vägen; telefon + Android Auto; Mapbox Electronic Horizon med reserv.
+* **v1.5.9 (2026-11-29):** Första-anslutningskontrollen börjar med 30 s passiv lyssning (`ATMA`, inga frågor till bilen) per protokollvariant; hörs trafik stannar appen och användaren väljer om läsfrågor ska skickas. `ATMA` + stopptecken tillåts bara i lyssningssteget. Ordval "läsfråga" i stället för "skriva" (4.3 B).
+* **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B). Spärren blockerar även `22 F180`–`F19F` (VIN m.m.).
 * **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
 * **v1.5.7 (2026-11-29):** NOBIL-exporten körs månadsvis i stället för dagligen (4.4 C).
 * **v1.5.5 (2026-11-29):** Enova live-status flyttas från v0.4 till v0.5. Testresa för NOBIL/laddare i v0.4: Malmö–Stockholm.

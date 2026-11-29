@@ -14,3 +14,7 @@
 # Optional (developers only): pre-fill your Open Charge Map API key (v0.3 charging
 # stops). End users enter their own free key in Settings.
 # OCM_API_KEY=xxxxxxxx
+
+# Optional (v0.4): your own Lantmäteriet key for Swedish address search (Belägenhetsadress Direkt).
+# Format: consumerKey:consumerSecret from Lantmäteriet's API portal, or an access token.
+# LANTMATERIET_API_KEY=

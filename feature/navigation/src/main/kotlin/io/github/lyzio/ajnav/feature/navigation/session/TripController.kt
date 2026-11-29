@@ -29,6 +29,7 @@ import com.mapbox.navigation.core.trip.session.RouteProgressObserver
 import com.mapbox.navigation.core.trip.session.TripSessionState
 import com.mapbox.navigation.core.trip.session.VoiceInstructionsObserver
 import com.mapbox.navigation.tripdata.maneuver.api.MapboxManeuverApi
+import com.mapbox.navigation.tripdata.maneuver.model.ExitNumberComponentNode
 import com.mapbox.navigation.ui.base.util.MapboxNavigationConsumer
 import com.mapbox.navigation.voice.api.MapboxSpeechApi
 import com.mapbox.navigation.voice.api.MapboxVoiceInstructionsPlayer
@@ -43,6 +44,7 @@ import io.github.lyzio.ajnav.feature.charging.Corridor
 import io.github.lyzio.ajnav.feature.navigation.data.NavPreferencesRepository
 import io.github.lyzio.ajnav.feature.navigation.data.VoiceEngine
 import io.github.lyzio.ajnav.feature.navigation.data.VoiceLanguage
+import io.github.lyzio.ajnav.feature.navigation.voice.SpokenRoadNumbers
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -426,12 +428,12 @@ class TripController @Inject constructor(
         val battery = _state.value.charging.batteryPercent
         val coldest = listOfNotNull(c.weatherMid?.temperatureC, c.weatherDest?.temperatureC).minOrNull()
         if (battery == null) {
-            setState { it.copy(charging = it.charging.copy(loading = false, plan = null, notice = c.notice, outsideTempC = coldest)) }
+            setState { it.copy(charging = it.charging.copy(loading = false, plan = null, notice = c.notice, outsideTempC = coldest, credit = c.credit)) }
             return
         }
         val stops = _state.value.chargeStops
         val plan = withContext(Dispatchers.Default) { charging.plan(c, battery.toDouble(), stops) }
-        setState { it.copy(charging = it.charging.copy(loading = false, plan = plan, notice = c.notice, outsideTempC = coldest)) }
+        setState { it.copy(charging = it.charging.copy(loading = false, plan = plan, notice = c.notice, outsideTempC = coldest, credit = c.credit)) }
     }
 
     private fun resetCharging() {
@@ -528,10 +530,28 @@ class TripController @Inject constructor(
 
     private val routeProgressObserver = RouteProgressObserver { progress ->
         distanceTraveledM = progress.distanceTraveled.toDouble()
+        // The banner describes the manoeuvre at the end of the current step = the start of the next step.
+        val upcoming = progress.currentLegProgress?.upcomingStep
+        val intersection = upcoming?.intersections()?.firstOrNull()
         val maneuver = maneuverApi.getManeuvers(progress).value?.firstOrNull()?.let { m ->
             val remaining = m.stepDistance.distanceRemaining ?: m.stepDistance.totalDistance
+            val exitNumber = m.primary.componentList
+                .firstOrNull { it.node is ExitNumberComponentNode }
+                ?.let { (it.node as ExitNumberComponentNode).text }
+                ?.takeIf { it.isNotBlank() }
+            val roundaboutExit = upcoming?.maneuver()?.exit()
             ManeuverUi(
                 primaryText = m.primary.text,
+                shortText = ManeuverText.short(
+                    type = m.primary.type,
+                    modifier = m.primary.modifier,
+                    exit = roundaboutExit,
+                    roadName = upcoming?.name(),
+                    ref = upcoming?.ref(),
+                    destinations = upcoming?.destinations(),
+                    bannerText = m.primary.text,
+                    languageTag = voiceLanguageTag(),
+                ),
                 distanceText = m.stepDistance.distanceFormatter.formatDistance(remaining).toString(),
                 distanceRemainingM = remaining,
                 type = m.primary.type,
@@ -541,6 +561,9 @@ class TripController @Inject constructor(
                 lanes = m.laneGuidance?.allLanes.orEmpty().map { lane ->
                     LaneUi(lane.directions, lane.isActive, lane.activeDirection)
                 },
+                roundaboutExit = roundaboutExit,
+                exitNumber = exitNumber,
+                roadKind = ManeuverText.roadKind(intersection?.mapboxStreetsV8()?.roadClass(), intersection?.classes()),
             )
         }
         _state.update {
@@ -554,12 +577,18 @@ class TripController @Inject constructor(
     private val voiceInstructionsObserver = VoiceInstructionsObserver { instructions ->
         if (!_voiceEnabled.value) return@VoiceInstructionsObserver
         val (api, player) = voiceObjects()
+        // T1: road numbers are rewritten so "E6.01" isn't read as a date, for both voices.
+        val lang = voiceLanguageTag()
         if (voiceEngine == VoiceEngine.PHONE) {
             // The phone's own text-to-speech voice (N3), e.g. for street names Mapbox mispronounces.
             val text = instructions.announcement() ?: return@VoiceInstructionsObserver
-            player.play(SpeechAnnouncement.Builder(text).build(), phoneVoiceCallback)
+            player.play(SpeechAnnouncement.Builder(SpokenRoadNumbers.rewrite(text, lang)).build(), phoneVoiceCallback)
         } else {
-            api.generate(instructions) { expected ->
+            val fixed = instructions.toBuilder()
+                .announcement(instructions.announcement()?.let { SpokenRoadNumbers.rewrite(it, lang) })
+                .ssmlAnnouncement(instructions.ssmlAnnouncement()?.let { SpokenRoadNumbers.rewrite(it, lang) })
+                .build()
+            api.generate(fixed) { expected ->
                 val announcement = expected.value?.announcement ?: expected.error?.fallback
                 announcement?.let { player.play(it, mapboxVoiceCallback) }
             }

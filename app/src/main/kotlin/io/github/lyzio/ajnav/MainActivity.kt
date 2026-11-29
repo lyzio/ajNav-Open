@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EvStation
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import io.github.lyzio.ajnav.feature.navigation.session.MapboxBootstrap
 import io.github.lyzio.ajnav.feature.navigation.ui.NavigationScreen
 import io.github.lyzio.ajnav.feature.navigation.ui.theme.AjColors
 import io.github.lyzio.ajnav.feature.navigation.ui.theme.AjNavTheme
+import io.github.lyzio.ajnav.dashboard.DashboardScreen
 import io.github.lyzio.ajnav.operators.OperatorsScreen
 import io.github.lyzio.ajnav.settings.NoTokenScreen
 import io.github.lyzio.ajnav.settings.SettingsScreen
@@ -76,7 +78,7 @@ sealed interface TokenState {
     data class Loaded(val token: String?) : TokenState
 }
 
-private enum class Tab { NAVIGATE, OPERATORS, SETTINGS }
+private enum class Tab { DASHBOARD, NAVIGATE, OPERATORS, SETTINGS }
 
 @Composable
 private fun AppRoot(tokenState: TokenState, mapboxReady: Boolean) {
@@ -101,6 +103,13 @@ private fun AppRoot(tokenState: TokenState, mapboxReady: Boolean) {
                         unselectedTextColor = AjColors.Muted,
                     )
                     NavigationBarItem(
+                        selected = tab == Tab.DASHBOARD,
+                        onClick = { tab = Tab.DASHBOARD },
+                        icon = { Icon(Icons.Filled.Speed, contentDescription = null) },
+                        label = { Text("Dashboard") },
+                        colors = colors,
+                    )
+                    NavigationBarItem(
                         selected = tab == Tab.NAVIGATE,
                         onClick = { tab = Tab.NAVIGATE },
                         icon = { Icon(Icons.Filled.Navigation, contentDescription = null) },
@@ -111,7 +120,7 @@ private fun AppRoot(tokenState: TokenState, mapboxReady: Boolean) {
                         selected = tab == Tab.OPERATORS,
                         onClick = { tab = Tab.OPERATORS },
                         icon = { Icon(Icons.Filled.EvStation, contentDescription = null) },
-                        label = { Text("Operators & Prices") },
+                        label = { Text("Operators") },
                         colors = colors,
                     )
                     NavigationBarItem(
@@ -131,6 +140,9 @@ private fun AppRoot(tokenState: TokenState, mapboxReady: Boolean) {
                 NavigationScreen(onActiveNavigationChanged = { navigating = it })
             } else if (tokenState is TokenState.Loaded) {
                 NoTokenScreen(onOpenSettings = { tab = Tab.SETTINGS })
+            }
+            if (tab == Tab.DASHBOARD && !navigating) {
+                DashboardScreen()
             }
             if (tab == Tab.OPERATORS && !navigating) {
                 OperatorsScreen()

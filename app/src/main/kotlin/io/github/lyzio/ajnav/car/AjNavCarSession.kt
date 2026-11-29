@@ -20,6 +20,7 @@ import io.github.lyzio.ajnav.core.security.ApiKey
 import io.github.lyzio.ajnav.core.security.ApiKeyRepository
 import io.github.lyzio.ajnav.feature.navigation.data.NavPreferencesRepository
 import io.github.lyzio.ajnav.feature.navigation.geocoding.GeocodingProvider
+import io.github.lyzio.ajnav.feature.navigation.session.DisplayTheme
 import io.github.lyzio.ajnav.feature.navigation.session.MapboxBootstrap
 import io.github.lyzio.ajnav.feature.navigation.session.TripController
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,8 +31,6 @@ import kotlinx.coroutines.runBlocking
 internal class CarDisplayState {
     /** N2: the driver chose "Hide map" (only honoured in free drive). */
     val mapHidden = MutableStateFlow(false)
-    /** The car's day/night signal (Auto map theme). */
-    val carDark = MutableStateFlow(true)
 }
 
 /** What the car screens need from the app. */
@@ -39,6 +38,8 @@ internal class CarDeps(
     val trip: TripController,
     val geocoding: GeocodingProvider,
     val prefs: NavPreferencesRepository,
+    /** T6: day/night shared with the phone. */
+    val theme: DisplayTheme,
     val display: CarDisplayState = CarDisplayState(),
 )
 
@@ -57,7 +58,12 @@ internal class AjNavCarSession(
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onCreate(owner: LifecycleOwner) {
+                deps.theme.carConnected(true)
+            }
+
             override fun onDestroy(owner: LifecycleOwner) {
+                deps.theme.carConnected(false)
                 carMap.clearObservers()
                 if (MapboxNavigationApp.isSetup()) MapboxNavigationApp.detach(this@AjNavCarSession)
             }
@@ -95,16 +101,16 @@ internal class AjNavCarSession(
             deps.trip.startTripSessionIfPermitted()
             carMap.setup(carContext, mapInitOptions(carContext))
             carMap.setGestureHandler(null) // the camera always follows the car in v0.2
-            deps.display.carDark.value = carContext.isDarkMode
-            carMap.registerObserver(CarMapController(deps.trip, deps.prefs, deps.display))
+            deps.theme.carSignal(carContext.isDarkMode, "session start")
+            carMap.registerObserver(CarMapController(deps.trip, deps.prefs, deps.display, deps.theme))
             mapReady = true
         }
         return CarNavigationScreen(carContext, deps)
     }
 
     override fun onCarConfigurationChanged(newConfiguration: Configuration) {
-        // Day/night switch in the car: the Auto map theme follows it.
-        deps.display.carDark.value = carContext.isDarkMode
+        // Day/night switch in the car: the Auto map theme follows it (T6, value logged).
+        deps.theme.carSignal(carContext.isDarkMode, "car configuration change")
     }
 
     private fun retry() {
@@ -118,9 +124,12 @@ internal class AjNavCarSession(
     private fun mapInitOptions(carContext: CarContext): MapInitOptions {
         val defaults = MapInitOptions.getDefaultMapOptions(carContext)
         // Android Auto requires a shared GL context for the car map surface.
+        // T6: no default style; MapRenderer loads the themed style itself, so Mapbox's own default
+        // style can't finish loading after ours and override the day/night choice.
         return MapInitOptions(
             context = carContext,
             mapOptions = defaults.toBuilder().contextMode(ContextMode.SHARED).build(),
+            styleUri = null,
         )
     }
 

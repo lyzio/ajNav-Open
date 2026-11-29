@@ -1,0 +1,69 @@
+name: NOBIL export (monthly)
+
+# Design §4.4 C, decisions D28 and 2026-11-29 (monthly). Fetches Sweden + Norway from NOBIL with
+# the owner's key and publishes a slimmed file on the `data` branch, which the app downloads.
+# If anything fails, nothing is pushed, so the previous file stays.
+on:
+  schedule:
+    - cron: "17 3 2 * *" # 03:17 UTC on the 2nd of every month
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nobil-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: master
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Test the export script
+        run: python -m unittest discover tools/nobil-export
+
+      - name: Fetch and slim NOBIL data
+        env:
+          NOBIL_API_KEY: ${{ secrets.NOBIL_API_KEY }}
+        run: python tools/nobil-export/export.py --out "$RUNNER_TEMP/nobil"
+
+      - name: Publish to the data branch
+        run: |
+          set -e
+          git config user.name "ajNav NOBIL export"
+          git config user.email "actions@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch --depth 1 origin data
+            git worktree add "$RUNNER_TEMP/data" FETCH_HEAD
+            cd "$RUNNER_TEMP/data" && git checkout -B data
+          else
+            git worktree add --detach "$RUNNER_TEMP/data"
+            cd "$RUNNER_TEMP/data" && git checkout --orphan data && git rm -rf --quiet . || true
+          fi
+          mkdir -p nobil
+          cp "$RUNNER_TEMP/nobil/stations.json.gz" "$RUNNER_TEMP/nobil/meta.json" nobil/
+          cat > README.md <<'EOF'
+          # ajNav data branch
+
+          Generated files for the ajNav app. Do not edit by hand.
+
+          - `nobil/stations.json.gz`, `nobil/meta.json`: charging stations in Sweden and Norway
+            (CCS fast chargers), slimmed from the NOBIL export by `tools/nobil-export/export.py`
+            on `master`, monthly. **Data: NOBIL.no (CC BY 4.0)**.
+          EOF
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No change in the NOBIL data."
+            exit 0
+          fi
+          git commit -q -m "NOBIL export $(date -u +%Y-%m-%d)"
+          git push origin data

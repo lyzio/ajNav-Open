@@ -39,15 +39,24 @@
 </details>
 
 <details><summary>How accurate are the charging stops?</summary>
-<p>They are estimates. In version 0.3 you type your battery %, energy use starts from 16 kWh/100 km (you can change it), and it is adjusted for weather and hills. Without the car link, the outside temperature stands in for battery temperature, so cold-weather charging times are marked as estimates. Prices come from your own entries first, then from Open Charge Map, then a default of 5.50 kr/kWh. Version 0.4 adds live data from the car.</p>
+<p>They are estimates. You type your battery %, energy use starts from 16 kWh/100 km (you can change it), and it is adjusted for weather and hills. The outside temperature stands in for battery temperature, so cold-weather charging times are marked as estimates. Prices come from your own entries first, then from Open Charge Map, then a default of 5.50 kr/kWh. In Sweden and Norway the chargers come from NOBIL as well as Open Charge Map. Version 0.4 shows live data from the car on the Dashboard; version 0.5 will use it for planning.</p>
 </details>
 
 <details><summary>Which cars are supported?</summary>
-<p>Version 0.3 has a profile for the Fiat 500e 2021 (42 kWh). The profile format is open, so more cars can be added by the community.</p>
+<p>There is a profile for the Fiat 500e 2021 (42 kWh), including its car-link codes (being verified in the car in version 0.4). The profile format is open, so more cars can be added by the community; every profile is checked against the read-only whitelist when the app is built.</p>
+</details>
+<details><summary>Is the car link safe for my car?</summary>
+<p>ajNav only reads: charge, battery temperature, voltage and current. It never writes to the car: it only listens, or sends read requests. Four locks protect the car: an exact whitelist inside the only two functions that can send anything to the adapter, tests that stop the build if anything else could be sent, a first connection to a new car that starts with 30 seconds of pure listening (nothing sent to the car) and then shows you the answers before live data starts, and an automatic disconnect on any unexpected reply. Settings → Car link shows every command sent and every reply. You need an OBDLink CX (Bluetooth LE) adapter.</p>
+</details>
+<details><summary>What is Mock mode?</summary>
+<p>A simulated Fiat 500e on the Dashboard, so you can try the car link without a car or an adapter.</p>
+</details>
+<details><summary>An address isn't found</summary>
+<p>ajNav searches Photon (OpenStreetMap) first, then Lantmäteriet's official Swedish addresses if you added your own key (Settings), then Mapbox. You can always long-press the map to drop a pin as the destination.</p>
 </details>
 
 <details><summary>Does it work without mobile signal?</summary>
-<p>Chargers already fetched for a route are saved on the phone and still shown when the signal drops. Maps and new routes need a connection.</p>
+<p>Chargers already fetched for a route, and the NOBIL stations for Sweden and Norway, are saved on the phone and still shown when the signal drops. Maps and new routes need a connection.</p>
 </details>
 
 <details><summary>I found a bug or have an idea</summary>

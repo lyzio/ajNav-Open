@@ -75,11 +75,18 @@ class MapRenderer(
     private var markers: List<ChargerMarker> = emptyList()
     private var loadedDark: Boolean? = null
 
+    // T4: our own following zoom from speed and distance to the next manoeuvre.
+    private var speedKmh: Double? = null
+    private var distanceToManeuverM: Double? = null
+
     val locationProvider = NavigationLocationProvider()
 
     private val viewportDataSource = MapboxNavigationViewportDataSource(mapboxMap).apply {
         this.followingPadding = followingPadding
         this.overviewPadding = overviewPadding
+        // T4: tilted view ahead while driving; overview and preview stay flat (Mapbox default).
+        followingPitchPropertyOverride(FollowCamera.PITCH)
+        followingZoomPropertyOverride(FollowCamera.zoom(null, null))
     }
     private val navigationCamera = NavigationCamera(mapboxMap, camera, viewportDataSource)
 
@@ -189,6 +196,9 @@ class MapRenderer(
         override fun onNewLocationMatcherResult(locationMatcherResult: LocationMatcherResult) {
             val location = locationMatcherResult.enhancedLocation
             locationProvider.changePosition(location, locationMatcherResult.keyPoints)
+            speedKmh = location.speed?.let { it * 3.6 }
+            if (trip.state.value.mode != NavMode.ACTIVE) distanceToManeuverM = null
+            viewportDataSource.followingZoomPropertyOverride(FollowCamera.zoom(speedKmh, distanceToManeuverM))
             viewportDataSource.onLocationChanged(location)
             viewportDataSource.evaluate()
             if (!hasCenteredOnce) {
@@ -203,6 +213,8 @@ class MapRenderer(
     }
 
     private val routeProgressObserver = RouteProgressObserver { progress ->
+        distanceToManeuverM = progress.currentLegProgress?.currentStepProgress?.distanceRemaining?.toDouble()
+        viewportDataSource.followingZoomPropertyOverride(FollowCamera.zoom(speedKmh, distanceToManeuverM))
         viewportDataSource.onRouteProgressChanged(progress)
         viewportDataSource.evaluate()
         mapboxMap.style?.let { style ->

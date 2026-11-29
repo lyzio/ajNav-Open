@@ -31,6 +31,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,18 +65,23 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mapbox.maps.ImageHolder
+import com.mapbox.maps.MapInitOptions
 import com.mapbox.maps.MapView
+import com.mapbox.maps.plugin.gestures.OnMapLongClickListener
+import com.mapbox.maps.plugin.gestures.gestures
 import com.mapbox.maps.plugin.LocationPuck2D
 import com.mapbox.maps.plugin.PuckBearing
 import com.mapbox.maps.plugin.locationcomponent.location
 import com.mapbox.maps.plugin.scalebar.scalebar
 import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
 import io.github.lyzio.ajnav.core.model.FavouriteSlot
+import io.github.lyzio.ajnav.core.model.GeoPoint
 import io.github.lyzio.ajnav.core.model.Place
 import io.github.lyzio.ajnav.feature.navigation.R
 import io.github.lyzio.ajnav.feature.navigation.data.MapTheme
 import io.github.lyzio.ajnav.feature.navigation.session.NavMode
 import io.github.lyzio.ajnav.feature.navigation.session.MapRenderer
+import io.github.lyzio.ajnav.feature.navigation.session.label
 import com.mapbox.maps.EdgeInsets
 import com.mapbox.maps.plugin.animation.camera
 import io.github.lyzio.ajnav.feature.navigation.ui.theme.AjColors
@@ -95,7 +103,8 @@ fun NavigationScreen(
     val trip = viewModel.trip
 
     // --- Map + renderer for the shared trip (kept for the lifetime of this screen) ---
-    val mapView = remember { MapView(context) }
+    // T6: no default style; MapRenderer loads the themed style, so nothing can override it later.
+    val mapView = remember { MapView(context, MapInitOptions(context, styleUri = null)) }
     val renderer = remember {
         val d = context.resources.displayMetrics.density
         MapRenderer(
@@ -103,7 +112,8 @@ fun NavigationScreen(
             mapboxMap = mapView.mapboxMap,
             camera = mapView.camera,
             trip = trip,
-            followingPadding = EdgeInsets(200.0 * d, 40.0 * d, 140.0 * d, 40.0 * d),
+            // T4: car arrow in the lower part of the screen, looking ahead.
+            followingPadding = EdgeInsets(300.0 * d, 40.0 * d, 130.0 * d, 40.0 * d),
             overviewPadding = EdgeInsets(140.0 * d, 40.0 * d, 260.0 * d, 40.0 * d),
         )
     }
@@ -117,19 +127,27 @@ fun NavigationScreen(
             enabled = true
         }
         MapboxNavigationApp.registerObserver(renderer)
+        // T7: long-press the map to drop a pin as the destination (not during turn-by-turn).
+        val longPress = OnMapLongClickListener { point ->
+            if (viewModel.trip.state.value.mode == NavMode.ACTIVE) return@OnMapLongClickListener false
+            viewModel.dropPin(GeoPoint(point.latitude(), point.longitude()))
+            true
+        }
+        mapView.gestures.addOnMapLongClickListener(longPress)
         onDispose {
+            mapView.gestures.removeOnMapLongClickListener(longPress)
             MapboxNavigationApp.unregisterObserver(renderer)
             renderer.destroy()
         }
     }
 
-    // Map theme (N1): Auto follows the phone's dark mode.
+    // Map theme (N1, T6): Auto follows the car's day/night while connected to the car, else the phone.
     val theme by viewModel.mapTheme.collectAsStateWithLifecycle()
+    val carConnected by viewModel.theme.carConnected.collectAsStateWithLifecycle()
+    val carDark by viewModel.theme.carDark.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
-    val darkMap = when (theme) {
-        MapTheme.AUTO -> systemDark
-        MapTheme.DARK -> true
-        MapTheme.LIGHT -> false
+    val darkMap = remember(theme, carConnected, carDark, systemDark) {
+        viewModel.theme.resolve(theme, phoneDark = systemDark, onCarScreen = false)
     }
     LaunchedEffect(darkMap) { renderer.applyTheme(darkMap) }
 
@@ -254,13 +272,33 @@ fun NavigationScreen(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (!cameraFollowing) {
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // T6: switch Auto / Day / Night without ending the route.
                 SmallFloatingActionButton(
-                    onClick = renderer::recenter,
+                    onClick = viewModel::cycleMapTheme,
                     containerColor = AjColors.Card,
                     contentColor = AjColors.Teal,
-                    modifier = Modifier.align(Alignment.End),
-                ) { Icon(Icons.Filled.MyLocation, contentDescription = "Re-centre") }
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            when (theme) {
+                                MapTheme.AUTO -> Icons.Filled.BrightnessAuto
+                                MapTheme.LIGHT -> Icons.Filled.LightMode
+                                MapTheme.DARK -> Icons.Filled.DarkMode
+                            },
+                            contentDescription = "Map colours: ${theme.label}. Tap to change.",
+                        )
+                        Spacer(Modifier.size(4.dp))
+                        Text(theme.label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (!cameraFollowing) {
+                    SmallFloatingActionButton(
+                        onClick = renderer::recenter,
+                        containerColor = AjColors.Card,
+                        contentColor = AjColors.Teal,
+                    ) { Icon(Icons.Filled.MyLocation, contentDescription = "Re-centre") }
+                }
             }
             when {
                 active && nav.arrived -> ArrivedCard(
@@ -425,7 +463,7 @@ private fun SearchPanel(
             }
             item {
                 Text(
-                    "Search by Photon · © OpenStreetMap contributors",
+                    "Search: Photon (© OpenStreetMap contributors), then Lantmäteriet (with your key), then Mapbox. Tip: long-press the map to drop a pin.",
                     color = AjColors.Muted.copy(alpha = 0.6f),
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 8.dp),

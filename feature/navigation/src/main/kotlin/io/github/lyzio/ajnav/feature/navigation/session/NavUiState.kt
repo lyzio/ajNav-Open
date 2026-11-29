@@ -12,7 +12,10 @@ data class LaneUi(
 )
 
 data class ManeuverUi(
+    /** Mapbox's full banner text (kept for reference; the voice has its own sentence). */
     val primaryText: String,
+    /** T2: short banner text, e.g. "3:e avfarten · Centrum". */
+    val shortText: String = primaryText,
     val distanceText: String,
     val distanceRemainingM: Double = 0.0,
     val type: String?,
@@ -20,6 +23,12 @@ data class ManeuverUi(
     val degrees: Double? = null,
     val drivingSide: String? = null,
     val lanes: List<LaneUi>,
+    /** T3: roundabout exit number (1 = first exit). */
+    val roundaboutExit: Int? = null,
+    /** T5: signposted exit number (yellow badge), e.g. "13". */
+    val exitNumber: String? = null,
+    /** T5: type of the road after the manoeuvre (banner colour), null = unknown. */
+    val roadKind: RoadKind? = null,
 )
 
 data class ProgressUi(
@@ -68,4 +77,6 @@ data class ChargingUi(
     /** Lowest outside temperature on the route (SMHI), shown with cold estimates. */
     val outsideTempC: Double? = null,
     val arriveMinPercent: Int = 10,
+    /** Credit for the charger data (e.g. NOBIL, CC BY 4.0), shown with the charger list. */
+    val credit: String? = null,
 )

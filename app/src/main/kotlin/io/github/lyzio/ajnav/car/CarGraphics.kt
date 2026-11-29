@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.github.lyzio.ajnav.R
 import io.github.lyzio.ajnav.feature.navigation.session.LaneUi
+import io.github.lyzio.ajnav.feature.navigation.session.RoundaboutGeometry
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -28,18 +29,31 @@ internal object CarGraphics {
     private val CORAL = Color.parseColor("#E8735A")
     private val CARD = Color.parseColor("#1B252D")
 
-    /** Turn arrow for the maneuver card. */
-    fun maneuverIcon(type: String?, modifier: String?, drivingSide: String?): CarIcon {
+    /**
+     * Turn arrow for the maneuver card. Roundabouts (T3) are drawn with the real exit angle, the
+     * earlier exits as stubs and the exit number in the middle; a signposted exit number (T5)
+     * gets a yellow badge in the corner.
+     */
+    fun maneuverIcon(
+        type: String?,
+        modifier: String?,
+        drivingSide: String?,
+        degrees: Double? = null,
+        roundaboutExit: Int? = null,
+        exitNumber: String? = null,
+    ): CarIcon {
         val size = 128
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val leftHand = drivingSide == "left"
         when {
             type == "arrive" -> drawArrive(canvas, size.toFloat(), ICE)
+            type in ROUNDABOUT_TYPES && degrees != null -> drawRoundaboutExit(canvas, size.toFloat(), degrees, roundaboutExit, leftHand, ICE)
             type in ROUNDABOUT_TYPES -> drawRoundabout(canvas, size.toFloat(), angleFor(modifier), ICE)
             modifier == "uturn" -> drawUTurn(canvas, size.toFloat(), toRight = leftHand, color = ICE)
             else -> drawArrow(canvas, size.toFloat(), angleFor(modifier), ICE)
         }
+        exitNumber?.let { drawExitBadge(canvas, size.toFloat(), it) }
         return bmp.toCarIcon()
     }
 
@@ -232,6 +246,53 @@ internal object CarGraphics {
         val ey = cy + dy * (r + s * 0.14f)
         canvas.drawLine(sx, sy, ex, ey, strokePaint(s, color))
         drawHead(canvas, s, ex, ey, dx, dy, color)
+    }
+
+    private fun drawRoundaboutExit(canvas: Canvas, s: Float, degrees: Double, exit: Int?, leftHand: Boolean, color: Int) {
+        val arms = RoundaboutGeometry.arms(degrees, exit, leftHand)
+        val cx = s / 2
+        val cy = s * 0.52f
+        val r = s * 0.19f
+        val ring = strokePaint(s, color).apply { strokeWidth = s * 0.07f; alpha = 150 }
+        canvas.drawCircle(cx, cy, r, ring)
+        canvas.drawLine(cx, s * 0.97f, cx, cy + r, strokePaint(s, color))
+        val stub = strokePaint(s, color).apply { strokeWidth = s * 0.06f; alpha = 150 }
+        arms.stubsDeg.forEach { a ->
+            val rad = Math.toRadians(a)
+            val dx = sin(rad).toFloat()
+            val dy = -cos(rad).toFloat()
+            canvas.drawLine(cx + dx * r, cy + dy * r, cx + dx * (r + s * 0.11f), cy + dy * (r + s * 0.11f), stub)
+        }
+        val rad = Math.toRadians(arms.exitDeg)
+        val dx = sin(rad).toFloat()
+        val dy = -cos(rad).toFloat()
+        val ex = cx + dx * (r + s * 0.15f)
+        val ey = cy + dy * (r + s * 0.15f)
+        canvas.drawLine(cx + dx * r, cy + dy * r, ex, ey, strokePaint(s, color))
+        drawHead(canvas, s, ex, ey, dx, dy, color)
+        exit?.let {
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = r * 1.2f
+            }
+            canvas.drawText(it.toString(), cx, cy + text.textSize * 0.36f, text)
+        }
+    }
+
+    /** Yellow exit-number badge (Swedish exit signs), top-left corner. */
+    private fun drawExitBadge(canvas: Canvas, s: Float, number: String) {
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = s * 0.22f
+        }
+        val w = maxOf(s * 0.30f, text.measureText(number) + s * 0.10f)
+        val h = s * 0.28f
+        canvas.drawRoundRect(RectF(0f, 0f, w, h), s * 0.05f, s * 0.05f, fillPaint(Color.parseColor("#FFD200")))
+        canvas.drawText(number, w / 2, h * 0.76f, text)
     }
 
     private fun Bitmap.toCarIcon(): CarIcon = CarIcon.Builder(IconCompat.createWithBitmap(this)).build()

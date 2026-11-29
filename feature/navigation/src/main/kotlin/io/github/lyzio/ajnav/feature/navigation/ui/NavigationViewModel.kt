@@ -9,7 +9,9 @@ import io.github.lyzio.ajnav.core.model.Place
 import io.github.lyzio.ajnav.feature.navigation.data.MapTheme
 import io.github.lyzio.ajnav.feature.navigation.data.NavPreferencesRepository
 import io.github.lyzio.ajnav.feature.navigation.geocoding.GeocodingProvider
+import io.github.lyzio.ajnav.feature.navigation.session.DisplayTheme
 import io.github.lyzio.ajnav.feature.navigation.session.TripController
+import io.github.lyzio.ajnav.feature.navigation.session.next
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -34,6 +36,8 @@ class NavigationViewModel @Inject constructor(
     private val prefs: NavPreferencesRepository,
     /** The shared trip (also used by Android Auto). */
     val trip: TripController,
+    /** T6: day/night shared with the car. */
+    val theme: DisplayTheme,
 ) : ViewModel() {
 
     val favourites: StateFlow<Map<FavouriteSlot, Place>> =
@@ -77,6 +81,18 @@ class NavigationViewModel @Inject constructor(
     }
 
     fun clearQuery() = onQueryChange("")
+
+    /** T6 quick button: Auto → Day → Night, without ending the route. */
+    fun cycleMapTheme() {
+        viewModelScope.launch { prefs.setMapTheme(mapTheme.value.next()) }
+    }
+
+    /** T7: long-press on the map picks that spot as the destination. */
+    fun dropPin(point: GeoPoint) {
+        val name = "Dropped pin"
+        val address = String.format(java.util.Locale.US, "%.5f, %.5f", point.latitude, point.longitude)
+        trip.previewRoute(Place(name = name, address = address, point = point))
+    }
 
     fun setFavourite(slot: FavouriteSlot, place: Place) {
         viewModelScope.launch { prefs.setFavourite(slot, place) }

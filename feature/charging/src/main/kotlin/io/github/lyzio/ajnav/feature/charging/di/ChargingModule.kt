@@ -16,5 +16,8 @@ object ChargingModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ChargingDatabase =
-        Room.databaseBuilder(context, ChargingDatabase::class.java, "charging.db").build()
+        Room.databaseBuilder(context, ChargingDatabase::class.java, "charging.db")
+            // Only caches live here (chargers, operators, NOBIL); they are fetched again after an upgrade.
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
 }

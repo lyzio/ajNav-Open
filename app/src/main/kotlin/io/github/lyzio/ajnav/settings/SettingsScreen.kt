@@ -69,6 +69,9 @@ fun SettingsScreen(
     val mapTheme by viewModel.mapTheme.collectAsStateWithLifecycle()
     val charging by viewModel.charging.collectAsStateWithLifecycle()
     val savedOcmKey by viewModel.ocmKey.collectAsStateWithLifecycle()
+    val nobilDate by viewModel.nobilDate.collectAsStateWithLifecycle()
+    val savedLmKey by viewModel.lantmaterietKey.collectAsStateWithLifecycle()
+    val carSignal by viewModel.carSignal.collectAsStateWithLifecycle()
 
     var tokenInput by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
@@ -149,6 +152,23 @@ fun SettingsScreen(
             )
         }
 
+        Section("Lantmäteriet (optional, Swedish addresses)") {
+            Text(
+                "Finds Swedish addresses that OpenStreetMap lacks, such as farms (\"Borsna Furulund 1\"). Searches go Photon → Lantmäteriet → Mapbox; " +
+                    "without a key Lantmäteriet is skipped and nothing else changes. You need your own access to Belägenhetsadress Direkt from " +
+                    "Lantmäteriet (apply via Geotorget; approval can take from a few days to a few weeks, and Lantmäteriet's own terms and any fees apply). " +
+                    "Paste consumer key:consumer secret from Lantmäteriet's API portal, or an access token. Stored encrypted on this phone only.",
+                color = AjColors.Body,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            KeyField(
+                saved = savedLmKey,
+                label = "Lantmäteriet key",
+                onSave = viewModel::saveLantmaterietKey,
+            )
+        }
+
         Section("Charging") {
             charging?.let { c ->
                 Text(c.profile.displayName, color = AjColors.Ice, fontWeight = FontWeight.SemiBold)
@@ -190,21 +210,34 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "You type the battery % in the route preview. The car link (live battery data) comes in v0.4.",
+                    "You type the battery % in the route preview. Live values from the car show on the Dashboard; planning with them comes in v0.5.",
                     color = AjColors.Muted,
                     fontSize = 12.sp,
                 )
             }
         }
 
+        CarLinkSection()
+
         Section("Map") {
             Text("Map colours", color = AjColors.Ice, fontWeight = FontWeight.SemiBold)
-            Text("Auto follows the phone's dark mode, and day/night in the car.", color = AjColors.Muted, fontSize = 12.sp)
+            Text(
+                "Auto follows the car's day/night while the phone is connected to the car, otherwise the phone's dark mode. " +
+                    "You can also switch during a route: the button on the map, or the sun/moon button in the car.",
+                color = AjColors.Muted,
+                fontSize = 12.sp,
+            )
             Spacer(Modifier.height(8.dp))
             ChoiceRow(
-                options = listOf(MapTheme.AUTO to "Auto", MapTheme.DARK to "Dark", MapTheme.LIGHT to "Light"),
+                options = listOf(MapTheme.AUTO to "Auto", MapTheme.LIGHT to "Day", MapTheme.DARK to "Night"),
                 selected = mapTheme,
                 onSelect = viewModel::setMapTheme,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Car's last day/night signal: ${carSignal ?: "none yet (connect to Android Auto)"}",
+                color = AjColors.Muted,
+                fontSize = 12.sp,
             )
         }
 
@@ -255,8 +288,9 @@ fun SettingsScreen(
             Text(
                 "Open source (GNU AGPL-3.0) · github.com/lyzio/ajNav-Open\n" +
                     "Maps & routing © Mapbox © OpenStreetMap contributors\n" +
-                    "Search by Photon (komoot)\n" +
+                    "Search by Photon (komoot), Mapbox, and Lantmäteriet with your key\n" +
                     "Chargers © Open Charge Map contributors (CC BY 4.0)\n" +
+                    "Charging station data (Sweden, Norway): NOBIL.no (CC BY 4.0)" + (nobilDate?.let { ", data from $it" } ?: "") + "\n" +
                     "Weather: SMHI (CC BY 4.0) · Elevation: Open-Meteo\n" +
                     "No Google Play Services.",
                 color = AjColors.Muted,

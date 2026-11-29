@@ -16,6 +16,7 @@ mapboxNavigation = "3.35.1"
 mapboxMaps = "11.35.1"
 carApp = "1.7.0"
 room = "2.8.0"
+nordicBle = "2.10.2"
 junit = "4.13.2"
 
 [libraries]
@@ -41,6 +42,7 @@ hilt-navigation-compose = { module = "androidx.hilt:hilt-navigation-compose", ve
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-android = { module = "io.ktor:ktor-client-android", version.ref = "ktor" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 
 # Mapbox Navigation SDK v3 (NDK 27 artifacts: 16 KB page-size support)
@@ -53,6 +55,9 @@ androidx-car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+
+# v0.4: Bluetooth LE to the OBDLink CX (Nordic, BSD-3; AndroidX only, no Google Play Services)
+nordic-ble-ktx = { module = "no.nordicsemi.android:ble-ktx", version.ref = "nordicBle" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 

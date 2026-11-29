@@ -20,8 +20,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.lyzio.ajnav.feature.navigation.data.MapTheme
 import io.github.lyzio.ajnav.feature.navigation.session.NavMode
+import io.github.lyzio.ajnav.feature.navigation.session.label
+import io.github.lyzio.ajnav.feature.navigation.session.next
 import io.github.lyzio.ajnav.feature.navigation.session.NavUiState
+import io.github.lyzio.ajnav.feature.navigation.session.RoadKind
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -40,6 +44,7 @@ internal class CarNavigationScreen(
     private val trip = deps.trip
     private val navigationManager = carContext.getCarService(NavigationManager::class.java)
     private var guiding = false
+    private var mapTheme = MapTheme.AUTO
 
     init {
         navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
@@ -67,6 +72,12 @@ internal class CarNavigationScreen(
                 }
                 launch { trip.voiceEnabled.collect { invalidate() } }
                 launch { deps.display.mapHidden.collect { invalidate() } }
+                launch {
+                    deps.prefs.mapTheme.collect {
+                        mapTheme = it
+                        invalidate()
+                    }
+                }
             }
         }
 
@@ -81,8 +92,14 @@ internal class CarNavigationScreen(
 
     override fun onGetTemplate(): Template {
         val state = trip.state.value
+        // T5: the turn card takes the Swedish sign colour of the next road (green/blue), else ours.
+        val cardColor = when (state.maneuver?.roadKind?.takeIf { state.mode == NavMode.ACTIVE }) {
+            RoadKind.MOTORWAY -> MOTORWAY
+            RoadKind.PUBLIC -> PUBLIC_ROAD
+            null -> BG
+        }
         val builder = NavigationTemplate.Builder()
-            .setBackgroundColor(CarColor.createCustom(BG, BG))
+            .setBackgroundColor(CarColor.createCustom(cardColor, cardColor))
 
         if (state.mode == NavMode.ACTIVE) {
             when {
@@ -100,6 +117,7 @@ internal class CarNavigationScreen(
             val voiceOn = trip.voiceEnabled.value
             builder.setActionStrip(
                 ActionStrip.Builder()
+                    .addAction(themeAction())
                     .addAction(
                         Action.Builder()
                             .setTitle("Chargers")
@@ -136,6 +154,7 @@ internal class CarNavigationScreen(
                             .setOnClickListener { screenManager.push(CarPlacesScreen(carContext, deps)) }
                             .build(),
                     )
+                    .addAction(themeAction())
                     .addAction(
                         // N2 Hide map / Show map. Icon only (see above): ajNav logo hides, map icon shows.
                         Action.Builder()
@@ -147,6 +166,23 @@ internal class CarNavigationScreen(
             )
         }
         return builder.build()
+    }
+
+    /** T6: Auto → Day → Night, without ending the route. Icon only (titled buttons are limited). */
+    private fun themeAction(): Action {
+        val res = when (mapTheme) {
+            MapTheme.AUTO -> R.drawable.ic_car_theme_auto
+            MapTheme.LIGHT -> R.drawable.ic_car_theme_day
+            MapTheme.DARK -> R.drawable.ic_car_theme_night
+        }
+        return Action.Builder()
+            .setIcon(icon(res))
+            .setOnClickListener {
+                val next = mapTheme.next()
+                lifecycleScope.launch { deps.prefs.setMapTheme(next) }
+                CarToast.makeText(carContext, "Map: ${next.label}", CarToast.LENGTH_SHORT).show()
+            }
+            .build()
     }
 
     private fun icon(res: Int): CarIcon = CarIcon.Builder(IconCompat.createWithResource(carContext, res)).build()
@@ -174,8 +210,11 @@ internal class CarNavigationScreen(
     private fun NavUiState.templateKey(): List<Any?> = listOf(
         mode,
         arrived,
-        maneuver?.primaryText,
+        maneuver?.shortText,
         maneuver?.distanceText,
+        maneuver?.roadKind,
+        maneuver?.exitNumber,
+        maneuver?.roundaboutExit,
         maneuver?.lanes,
         progress?.let { (it.distanceRemainingM / 100).toInt() },
         progress?.let { it.etaEpochMs / 60_000 },
@@ -183,5 +222,7 @@ internal class CarNavigationScreen(
 
     private companion object {
         val BG = android.graphics.Color.parseColor("#0E1418")
+        val MOTORWAY = android.graphics.Color.parseColor("#00703C")
+        val PUBLIC_ROAD = android.graphics.Color.parseColor("#0B5CA8")
     }
 }
