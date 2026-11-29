@@ -1,9 +1,10 @@
 name: Android build
 
+# Design v1.6.2: runs by itself only on master, to save runs. Any other branch can be built by
+# hand: Actions → Android build → Run workflow → choose the branch.
 on:
   push:
-    # The data branch only holds generated NOBIL files (no app code).
-    branches-ignore: [data]
+    branches: [master]
   workflow_dispatch:
 
 jobs:
@@ -64,6 +65,9 @@ jobs:
             exit 1
           fi
           echo "OK: no Google Play Services dependencies (apart from the approved Mapbox Cronet exception)."
+
+      - name: Version code for this build (never reused, design v1.6.1)
+        run: echo "::notice::versionCode $((1000 + GITHUB_RUN_NUMBER)) (1000 + run $GITHUB_RUN_NUMBER), branch $GITHUB_REF_NAME"
 
       - name: Build signed release bundle for Google Play
         env:

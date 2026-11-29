@@ -8,6 +8,10 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Version code (design v1.6.1, D46): never reused. CI sets 1000 + its run number, so every
+// build gets a new, higher code. Local builds get 5 and are never uploaded to Play.
+val ciVersionCode: Int? = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 1000 + it }
+
 android {
     namespace = "io.github.lyzio.ajnav"
     compileSdk = 36
@@ -16,7 +20,7 @@ android {
         applicationId = "io.github.lyzio.ajnav"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
+        versionCode = ciVersionCode ?: 5
         versionName = "0.4"
     }
 
