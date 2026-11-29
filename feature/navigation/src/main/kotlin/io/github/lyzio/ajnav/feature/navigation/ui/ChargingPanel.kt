@@ -139,6 +139,7 @@ internal fun ChargingPanel(
             }
         }
         charging.notice?.let { Text(it, color = AjColors.Coral, fontSize = 12.sp) }
+        charging.credit?.let { Text(it, color = AjColors.Muted.copy(alpha = 0.7f), fontSize = 10.sp) }
     }
 }
 

@@ -69,6 +69,7 @@ fun SettingsScreen(
     val mapTheme by viewModel.mapTheme.collectAsStateWithLifecycle()
     val charging by viewModel.charging.collectAsStateWithLifecycle()
     val savedOcmKey by viewModel.ocmKey.collectAsStateWithLifecycle()
+    val nobilDate by viewModel.nobilDate.collectAsStateWithLifecycle()
 
     var tokenInput by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
@@ -259,6 +260,8 @@ fun SettingsScreen(
                     "Maps & routing © Mapbox © OpenStreetMap contributors\n" +
                     "Search by Photon (komoot)\n" +
                     "Chargers © Open Charge Map contributors (CC BY 4.0)\n" +
+                    "Charging station data (Sweden, Norway): NOBIL.no (CC BY 4.0)" + (nobilDate?.let { ", data from $it" } ?: "") + "\n" +
+                    "Swedish addresses: Lantmäteriet (only with your own key)\n" +
                     "Weather: SMHI (CC BY 4.0) · Elevation: Open-Meteo\n" +
                     "No Google Play Services.",
                 color = AjColors.Muted,

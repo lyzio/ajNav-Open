@@ -426,12 +426,12 @@ class TripController @Inject constructor(
         val battery = _state.value.charging.batteryPercent
         val coldest = listOfNotNull(c.weatherMid?.temperatureC, c.weatherDest?.temperatureC).minOrNull()
         if (battery == null) {
-            setState { it.copy(charging = it.charging.copy(loading = false, plan = null, notice = c.notice, outsideTempC = coldest)) }
+            setState { it.copy(charging = it.charging.copy(loading = false, plan = null, notice = c.notice, outsideTempC = coldest, credit = c.credit)) }
             return
         }
         val stops = _state.value.chargeStops
         val plan = withContext(Dispatchers.Default) { charging.plan(c, battery.toDouble(), stops) }
-        setState { it.copy(charging = it.charging.copy(loading = false, plan = plan, notice = c.notice, outsideTempC = coldest)) }
+        setState { it.copy(charging = it.charging.copy(loading = false, plan = plan, notice = c.notice, outsideTempC = coldest, credit = c.credit)) }
     }
 
     private fun resetCharging() {

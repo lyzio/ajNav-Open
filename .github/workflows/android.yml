@@ -2,6 +2,8 @@ name: Android build
 
 on:
   push:
+    # The data branch only holds generated NOBIL files (no app code).
+    branches-ignore: [data]
   workflow_dispatch:
 
 jobs:
@@ -23,10 +25,18 @@ jobs:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Unit tests (charging planner, prices, weather parser, car profiles)
+      - name: Car-safety locks (read-only guard, profiles, adapter access scan) – build breaks on failure
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest :feature:vehicles:test
+        run: ./gradlew --no-daemon --stacktrace :core:obd:test :feature:vehicles:test
+
+      - name: Unit tests (charging planner, prices, NOBIL merge, weather parser, spoken road numbers, banner text)
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+
+      - name: NOBIL export script tests
+        run: python3 -m unittest discover tools/nobil-export
 
       - uses: actions/upload-artifact@v6
         if: failure()

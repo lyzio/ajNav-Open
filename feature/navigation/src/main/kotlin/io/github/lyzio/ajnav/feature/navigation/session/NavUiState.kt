@@ -68,4 +68,6 @@ data class ChargingUi(
     /** Lowest outside temperature on the route (SMHI), shown with cold estimates. */
     val outsideTempC: Double? = null,
     val arriveMinPercent: Int = 10,
+    /** Credit for the charger data (e.g. NOBIL, CC BY 4.0), shown with the charger list. */
+    val credit: String? = null,
 )

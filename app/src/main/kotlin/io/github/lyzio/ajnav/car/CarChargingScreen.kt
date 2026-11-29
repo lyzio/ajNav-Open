@@ -91,7 +91,11 @@ internal class CarChargingScreen(
         )
         val plan = charging.plan
         if (charging.batteryPercent != null && plan != null) {
-            items.addItem(Row.Builder().setTitle(CarChargingText.summary(state)).build())
+            items.addItem(
+                Row.Builder().setTitle(CarChargingText.summary(state))
+                    .apply { charging.credit?.let { addText(it) } }
+                    .build(),
+            )
             var rows = 2
             for (stop in plan.stops) {
                 if (rows >= MAX_ROWS) break

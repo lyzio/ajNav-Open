@@ -9,6 +9,8 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import io.github.lyzio.ajnav.core.model.ChargerStation
+import io.github.lyzio.ajnav.feature.charging.nobil.NobilStation
+import androidx.room.Insert
 import kotlinx.coroutines.flow.Flow
 
 /** Chargers fetched for earlier routes, kept for poor signal (design §4.4 A offline cache). */
@@ -56,6 +58,44 @@ data class OperatorEntity(
     val fetchedAtMs: Long,
 )
 
+/** NOBIL stations for Sweden and Norway from the monthly file (design §4.4 C). Replaced as a whole. */
+@Entity(tableName = "nobil_stations", indices = [Index("latitude"), Index("longitude")])
+data class NobilStationEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val operator: String,
+    val address: String,
+    val points: Int,
+    val maxKw: Float,
+    val open24h: Boolean,
+) {
+    fun toStation() = NobilStation(id, name, latitude, longitude, operator, address, points, maxKw, open24h)
+
+    companion object {
+        fun from(s: NobilStation) = NobilStationEntity(s.id, s.name, s.latitude, s.longitude, s.operator, s.address, s.points, s.maxKw, s.open24h)
+    }
+}
+
+@Dao
+interface NobilDao {
+    @Insert
+    suspend fun insert(stations: List<NobilStationEntity>)
+
+    @Query("DELETE FROM nobil_stations")
+    suspend fun clear()
+
+    @Query("SELECT COUNT(*) FROM nobil_stations")
+    suspend fun count(): Int
+
+    @Query(
+        "SELECT * FROM nobil_stations WHERE latitude BETWEEN :minLat AND :maxLat " +
+            "AND longitude BETWEEN :minLon AND :maxLon",
+    )
+    suspend fun inBox(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double): List<NobilStationEntity>
+}
+
 @Dao
 interface StationDao {
     @Upsert
@@ -86,8 +126,10 @@ interface OperatorDao {
     suspend fun oldestFetch(): Long?
 }
 
-@Database(entities = [StationEntity::class, OperatorEntity::class], version = 1, exportSchema = false)
+/** v2 (ajNav 0.4): NOBIL table. Everything here is a cache, so older versions are simply rebuilt. */
+@Database(entities = [StationEntity::class, OperatorEntity::class, NobilStationEntity::class], version = 2, exportSchema = false)
 abstract class ChargingDatabase : RoomDatabase() {
     abstract fun stations(): StationDao
     abstract fun operators(): OperatorDao
+    abstract fun nobil(): NobilDao
 }

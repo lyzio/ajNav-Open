@@ -11,6 +11,10 @@ import io.github.lyzio.ajnav.feature.charging.cache.StationEntity
 import io.github.lyzio.ajnav.feature.charging.data.ChargingPreferencesRepository
 import io.github.lyzio.ajnav.feature.charging.data.ChargingSettings
 import io.github.lyzio.ajnav.feature.charging.energy.OpenMeteoElevationProvider
+import io.github.lyzio.ajnav.feature.charging.nobil.NobilCacheRepository
+import io.github.lyzio.ajnav.feature.charging.nobil.NobilFileParser
+import io.github.lyzio.ajnav.feature.charging.nobil.NobilMerge
+import io.github.lyzio.ajnav.feature.charging.nobil.NobilStation
 import io.github.lyzio.ajnav.feature.charging.ocm.OcmKeyException
 import io.github.lyzio.ajnav.feature.charging.ocm.OcmMissingKeyException
 import io.github.lyzio.ajnav.feature.charging.ocm.OcmOperator
@@ -51,6 +55,8 @@ data class Corridor(
     val source: ChargerSource,
     /** Something the driver should know, e.g. "No Open Charge Map key" or "showing saved chargers". */
     val notice: String?,
+    /** Credit line for the charger data shown (NOBIL needs attribution, CC BY 4.0). */
+    val credit: String? = null,
 ) {
     fun weatherAt(distanceM: Double): WeatherSnapshot? =
         if (distanceM < geometry.totalM / 2) weatherMid ?: weatherDest else weatherDest ?: weatherMid
@@ -79,8 +85,12 @@ class ChargingPlanService @Inject constructor(
     private val db: ChargingDatabase,
     private val prefs: ChargingPreferencesRepository,
     private val apiKeys: ApiKeyRepository,
+    private val nobil: NobilCacheRepository,
 ) {
     val settings: Flow<ChargingSettings> = prefs.settings
+
+    /** Date of the NOBIL data on the phone (Settings/About). */
+    val nobilDataDate: Flow<String?> = nobil.dataDate
 
     val operators: Flow<List<OcmOperator>> = db.operators().observeAll().map { list ->
         list.map { OcmOperator(it.id, it.name, it.websiteUrl) }
@@ -120,8 +130,8 @@ class ChargingPlanService @Inject constructor(
         }
         val weatherDest = async { quietly { smhi.forecast(geometry.end, now.plusSeconds(durationSec.toLong())) } }
         val heights = async { quietly { elevation.elevations(samples.map { geometry.pointAt(it) }) } }
-        val (chargers, source, notice) = stations.await()
-        Corridor(geometry, chargers, samples, heights.await(), weatherMid.await(), weatherDest.await(), source, notice)
+        val (chargers, source, notice, credit) = stations.await()
+        Corridor(geometry, chargers, samples, heights.await(), weatherMid.await(), weatherDest.await(), source, notice, credit)
     }
 
     /** Moves an existing corridor onto a new route line (e.g. after a re-route) without fetching again. */
@@ -180,13 +190,37 @@ class ChargingPlanService @Inject constructor(
 
     // ---------------------------------------------------------------- stations
 
-    private data class StationsResult(val chargers: List<CorridorCharger>, val source: ChargerSource, val notice: String?)
+    private data class StationsResult(
+        val chargers: List<CorridorCharger>,
+        val source: ChargerSource,
+        val notice: String?,
+        val credit: String?,
+    )
 
-    private suspend fun loadStations(geometry: RouteGeometry): StationsResult {
+    private data class OcmResult(val stations: Collection<ChargerStation>, val source: ChargerSource, val notice: String?)
+
+    /** Open Charge Map (or its offline cache) merged with NOBIL in Sweden and Norway (design §4.4 C). */
+    private suspend fun loadStations(geometry: RouteGeometry): StationsResult = coroutineScope {
+        val nobilStations = async { quietly { nobilAlong(geometry) }.orEmpty() }
+        val o = loadOcm(geometry)
+        val fromNobil = nobilStations.await()
+        if (fromNobil.isEmpty()) {
+            return@coroutineScope StationsResult(onRoute(geometry, o.stations), o.source, o.notice, null)
+        }
+        val operators = runCatching { db.operators().all().associate { it.id to it.name } }.getOrDefault(emptyMap())
+        val merged = NobilMerge.merge(o.stations.toList(), fromNobil, operators)
+        val notice = when {
+            o.notice == NO_KEY -> NO_KEY_WITH_NOBIL
+            else -> o.notice
+        }
+        StationsResult(onRoute(geometry, merged), if (o.source == ChargerSource.NONE) ChargerSource.CACHE else o.source, notice, CREDIT_WITH_NOBIL)
+    }
+
+    private suspend fun loadOcm(geometry: RouteGeometry): OcmResult {
         val key = apiKeys.get(ApiKey.OCM_API_KEY)
         if (key.isNullOrBlank()) {
-            val cached = fromCache(geometry)
-            return StationsResult(cached, if (cached.isEmpty()) ChargerSource.NONE else ChargerSource.CACHE, NO_KEY)
+            val cached = cachedOcm(geometry)
+            return OcmResult(cached, if (cached.isEmpty()) ChargerSource.NONE else ChargerSource.CACHE, NO_KEY)
         }
         return try {
             val names = operatorNames()
@@ -198,15 +232,24 @@ class ChargingPlanService @Inject constructor(
             val now = System.currentTimeMillis()
             db.stations().upsert(found.values.map { StationEntity.from(it, now) })
             db.stations().deleteOlderThan(now - CACHE_MAX_AGE_MS)
-            StationsResult(onRoute(geometry, found.values), ChargerSource.NETWORK, null)
+            OcmResult(found.values, ChargerSource.NETWORK, null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val cached = fromCache(geometry)
+            val cached = cachedOcm(geometry)
             val why = if (e is OcmKeyException) "Open Charge Map rejected your key. Check it in Settings." else "No connection to Open Charge Map."
             val notice = if (cached.isEmpty()) "$why No saved chargers for this route." else "$why Showing saved chargers."
-            StationsResult(cached, if (cached.isEmpty()) ChargerSource.NONE else ChargerSource.CACHE, notice)
+            OcmResult(cached, if (cached.isEmpty()) ChargerSource.NONE else ChargerSource.CACHE, notice)
         }
+    }
+
+    /** NOBIL stations near the route (from the phone's copy; waits briefly for the daily check). */
+    private suspend fun nobilAlong(geometry: RouteGeometry): List<NobilStation> {
+        if (geometry.points.size < 2) return emptyList()
+        nobil.awaitFresh()
+        val (minLat, maxLat, minLon, maxLon) = box(geometry)
+        val near = nobil.inBox(minLat, maxLat, minLon, maxLon)
+        return near.filter { geometry.locate(it.point).offsetM <= CORRIDOR_KEEP_M }
     }
 
     private suspend fun operatorNames(): Map<Int, String> {
@@ -214,13 +257,19 @@ class ChargingPlanService @Inject constructor(
         return db.operators().all().associate { it.id to it.name }
     }
 
-    private suspend fun fromCache(geometry: RouteGeometry): List<CorridorCharger> {
+    private suspend fun cachedOcm(geometry: RouteGeometry): List<ChargerStation> {
         if (geometry.points.size < 2) return emptyList()
+        val (minLat, maxLat, minLon, maxLon) = box(geometry)
+        return db.stations().inBox(minLat, maxLat, minLon, maxLon).map { it.toStation() }
+    }
+
+    private data class Box(val minLat: Double, val maxLat: Double, val minLon: Double, val maxLon: Double)
+
+    private fun box(geometry: RouteGeometry): Box {
         val margin = 0.05
         val lats = geometry.points.map { it.latitude }
         val lons = geometry.points.map { it.longitude }
-        val rows = db.stations().inBox(lats.min() - margin, lats.max() + margin, lons.min() - margin * 2, lons.max() + margin * 2)
-        return onRoute(geometry, rows.map { it.toStation() })
+        return Box(lats.min() - margin, lats.max() + margin, lons.min() - margin * 2, lons.max() + margin * 2)
     }
 
     private fun onRoute(geometry: RouteGeometry, stations: Collection<ChargerStation>): List<CorridorCharger> =
@@ -258,6 +307,8 @@ class ChargingPlanService @Inject constructor(
 
     companion object {
         const val NO_KEY = "Add your free Open Charge Map key in Settings to find chargers."
+        const val NO_KEY_WITH_NOBIL = "Showing NOBIL chargers (Sweden and Norway). Add your free Open Charge Map key in Settings for chargers elsewhere and price info."
+        val CREDIT_WITH_NOBIL = "Chargers: ${NobilFileParser.ATTRIBUTION.removePrefix("Data: ")} · Open Charge Map (CC BY 4.0)"
         private const val CORRIDOR_KM = 3
         private const val CORRIDOR_KEEP_M = 3_500.0
         private const val CHUNK_M = 100_000.0

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.lyzio.ajnav.core.security.ApiKey
 import io.github.lyzio.ajnav.core.security.ApiKeyRepository
+import io.github.lyzio.ajnav.feature.charging.ChargingPlanService
 import io.github.lyzio.ajnav.feature.charging.data.ChargingPreferencesRepository
 import io.github.lyzio.ajnav.feature.charging.data.ChargingSettings
 import io.github.lyzio.ajnav.feature.navigation.data.MapTheme
@@ -22,7 +23,11 @@ class SettingsViewModel @Inject constructor(
     private val apiKeys: ApiKeyRepository,
     private val navPrefs: NavPreferencesRepository,
     private val chargingPrefs: ChargingPreferencesRepository,
+    charging: ChargingPlanService,
 ) : ViewModel() {
+
+    /** Date of the NOBIL station data on the phone (About). */
+    val nobilDate: StateFlow<String?> = charging.nobilDataDate.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val mapboxToken: StateFlow<String?> =
         apiKeys.observe(ApiKey.MAPBOX_PUBLIC_TOKEN).stateIn(viewModelScope, SharingStarted.Eagerly, null)
