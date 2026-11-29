@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.5.5)
+# Software Design Document (SDD): ajNav (v1.5.6)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -91,6 +91,11 @@ Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` d
 * **Tillåtna OBD2/UDS-tjänster:** Endast `01` (Live data) och `22` (UDS ReadDataByIdentifier) – och **endast de exakta kommandon som finns i aktiv bilprofils `pollingCommands`** (laddnings-, förbruknings- och navigeringsdata).
 * **Uttryckligen utanför scope (blockeras):** `03`/`07`/`19` (felkoder/DTC), `09` (VIN/Fordonsinfo), `ATRV` (12V-spänning).
 * **Explicit blockerade tjänster:** `04` (Clear DTC), `10` (DiagnosticSessionControl – appen stannar alltid i säker Default Session `0x01`), `11` (ECUReset), `14` (ClearDiagnosticInformation), `27` (SecurityAccess), `2E`/`3D` (Write), `2F`/`31` (IO/Routine Control), `34`/`36`/`37` (Flashing).
+* **Flera lås (beslut 2026-11-29, v0.4):** Vitlistan ensam räcker inte; fyra lager skyddar bilen:
+  1. **Lås vid sändpunkten:** `ReadOnlyObdGuard` ligger *inuti* den enda funktion som kan skriva till adaptern (`ObdBleManager`-sändaren). Inget annat kodstycke kan skicka, och ingen anropare kan hoppa över kontrollen.
+  2. **Byggbrytande tester:** CI misslyckas om ett kommando utanför vitlistan kan skapas, om någon annan kod än den skyddade sändaren pratar med adaptern, eller om en blockerad tjänst (`04`, `10`, `11`, `14`, `27`, `2E`, `3D`, `2F`, `31`, `34`, `36`, `37`, `03`, `07`, `19`, `09`, `ATRV`) någonsin accepteras.
+  3. **Lyssna-först vid första anslutning:** Mot en ny bil/profil skickas bara adapterns uppsättningskommandon och första läsbegäran; appen stannar vid första oväntade svar. **Kommandologg** i Inställningar visar varje skickat kommando och svar.
+  4. **Automatisk frånkoppling:** Vid felsvar från bilen eller onormalt beteende kopplar appen från och återansluter bara när användaren trycker.
 
 #### C. Utbytbara Bilprofiler (`VehiclePidProfile`)
 ```kotlin
@@ -231,6 +236,7 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 ---
 
 ## 6. Ändringslogg
+* **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
 * **v1.5.5 (2026-11-29):** Enova live-status flyttas från v0.4 till v0.5. Testresa för NOBIL/laddare i v0.4: Malmö–Stockholm.
 * **v1.5.4 (2026-11-26):** Adresssökning: beslut om tre åtgärder, Lantmäteriet som BYOK (se 4.7 C). Sökordning Photon → Lantmäteriet → Mapbox. Se v1.5.3 för övrigt.
 * **v1.5.3 (2026-11-26):** Fler v0.3-fynd till v0.4: banderollfärg efter vägtyp (grön motorväg, blå allmän väg, gul avfartsruta), Auto-tema efter bilens dag/natt med växling under pågående rutt, samt bättre adresssökning efter en gårdsadress som inte hittades (reservkälla Mapbox, nål på kartan, utredning av Lantmäteriet).
