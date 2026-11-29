@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.lyzio.ajnav"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3"
+        versionCode = 5
+        versionName = "0.4"
     }
 
     // Play upload key (v0.2.1). CI writes the keystore from GitHub secrets; it is never committed.
@@ -68,6 +68,8 @@ dependencies {
     implementation(project(":feature:navigation"))
     implementation(project(":feature:charging"))
     implementation(project(":feature:vehicles"))
+    implementation(project(":core:obd"))
+    implementation(project(":core:obd-ble"))
 
     implementation(libs.mapbox.navigation)
     implementation(libs.mapbox.maps.androidauto)

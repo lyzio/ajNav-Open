@@ -190,12 +190,14 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "You type the battery % in the route preview. The car link (live battery data) comes in v0.4.",
+                    "You type the battery % in the route preview. Live values from the car show on the Dashboard; planning with them comes in v0.5.",
                     color = AjColors.Muted,
                     fontSize = 12.sp,
                 )
             }
         }
+
+        CarLinkSection()
 
         Section("Map") {
             Text("Map colours", color = AjColors.Ice, fontWeight = FontWeight.SemiBold)

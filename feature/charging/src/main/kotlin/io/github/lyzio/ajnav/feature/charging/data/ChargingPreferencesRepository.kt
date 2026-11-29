@@ -38,6 +38,8 @@ class ChargingPreferencesRepository @Inject constructor(
 ) {
     val settings: Flow<ChargingSettings> = context.chargingStore.data.map { p -> p.toSettings() }
 
+    /** Car profile (Settings → Car link). Changing it doesn't touch the other settings. */
+    suspend fun setProfile(profileId: String) = edit { it[PROFILE] = profileId }
     suspend fun setConsumption(kwhPer100Km: Float) = edit { it[CONSUMPTION] = kwhPer100Km.coerceIn(5f, 50f) }
     suspend fun setArriveMin(percent: Int) = edit { it[ARRIVE_MIN] = percent.coerceIn(0, 50) }
     suspend fun setChargeTo(percent: Int) = edit { it[CHARGE_TO] = percent.coerceIn(20, 100) }
