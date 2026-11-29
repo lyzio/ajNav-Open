@@ -87,8 +87,8 @@ fun CarLinkSection(viewModel: CarLinkViewModel = hiltViewModel()) {
         note?.let { Text(it, color = AjColors.Teal, fontSize = 12.sp) }
         Spacer(Modifier.height(10.dp))
         Text(
-            "ajNav only reads charge, battery temperature, voltage and current. It never writes to the car: every command passes a fixed whitelist, " +
-                "and a new car or adapter first gets a listen-only check.",
+            "ajNav never writes to the car. A new car or adapter first gets 30 seconds of pure listening per network type, with nothing sent to the car. " +
+                "After that ajNav only sends read requests for charge, battery temperature, voltage and current, and every one passes a fixed whitelist.",
             color = AjColors.Muted,
             fontSize = 12.sp,
         )

@@ -11,16 +11,16 @@ From v0.3: type your battery % in the route preview and ajNav suggests fast char
 ## Principles
 1. **Zero Google Play Services:** works on GrapheneOS, LineageOS and microG. CI fails if a `com.google.android.gms` dependency appears.
 2. **BYOK:** the repo contains no keys. Users enter their own in the app.
-3. **Read-only, minimal OBD2:** only charge, battery temperature, voltage and current. Four locks: (1) `ReadOnlyObdGuard`'s exact whitelist runs inside the only function that can write to the adapter; (2) build-breaking tests (`:core:obd:test`) check the whitelist, every car profile and that no other code can talk to the adapter; (3) a listen-only first connection to a new car/adapter, plus a command log in Settings; (4) automatic disconnect on any error reply, reconnect only when you tap.
+3. **Read-only, minimal OBD2:** only charge, battery temperature, voltage and current. ajNav never writes to the car: it sends the adapter its setup messages (adapter settings only) and then only read requests. Four locks: (1) `ReadOnlyObdGuard`'s exact whitelist runs inside the only two functions that send anything to the adapter (`send` for read requests, `listen` for monitor mode); (2) build-breaking tests (`:core:obd:test`) check the whitelist, every car profile and that no other code can talk to the adapter; (3) the first connection to a new car/adapter starts with 30 s of pure listening per network type (nothing sent to the car); if traffic is heard it stops and you choose; then one read request per code; plus a command log in Settings; (4) automatic disconnect on any error reply, reconnect only when you tap.
 4. **Modular:** Gradle modules that contributors can extend.
 
 ## Install (testers)
-1. Open the latest successful run under **Actions → Android build**.
+1. Open the latest successful run under **Actions → Android build** (runs on `master`; other branches only when started by hand).
 2. Download the `ajnav-debug-apk` artifact, unzip it and install the APK. You may need to allow "install unknown apps".
 3. In the app, go to **Settings** and paste your **Mapbox public token** (`pk.…`) from [console.mapbox.com](https://console.mapbox.com/account/access-tokens/).
 4. For charging stops, also paste your free **Open Charge Map API key** ([openchargemap.org](https://openchargemap.org) → My Profile → My Apps → Register an application). In Sweden and Norway NOBIL chargers appear even without it.
 5. Optional: your own **Lantmäteriet** key for Swedish addresses that OpenStreetMap lacks.
-6. Car link: plug in an OBDLink CX, open **Dashboard → Connect** and pick the adapter. The first connection only checks the codes; tap **Start live data** once the values look right. Or tap **Mock mode** to try it without a car.
+6. Car link: plug in an OBDLink CX, open **Dashboard → Connect** and pick the adapter. The first connection listens for 30 s per network type (nothing sent to the car), then checks the codes with one read request each; tap **Start live data** once the values look right. Or tap **Mock mode** to try it without a car.
 
 ## Android Auto (testers)
 Google's Android Auto app only shows car-template apps like ajNav when they are installed from Google Play. Its "Unknown sources" developer setting covers self-installed music and messaging apps, not navigation apps built with the Car App Library. Two ways to test on the car screen:
@@ -46,6 +46,7 @@ cp local.properties.example local.properties   # optional, see comments inside
 - `MAPBOX_DOWNLOADS_TOKEN` (secret `sk.` token with `DOWNLOADS:READ`) is only needed if Mapbox requires authentication to download its SDK. In CI it is the GitHub secret of the same name.
 - `MAPBOX_PUBLIC_TOKEN`, `OCM_API_KEY` and `LANTMATERIET_API_KEY` in `local.properties` optionally pre-fill the in-app keys for developers.
 - Car-safety tests (break the build on failure): `./gradlew :core:obd:test :feature:vehicles:test`.
+- CI runs by itself only on `master`. To build another branch: **Actions → Android build → Run workflow** and choose the branch. The version code is set automatically (1000 + run number), so a code is never reused.
 - Other unit tests (planner, prices, NOBIL merge, weather parser, spoken road numbers, banner text): `./gradlew testDebugUnitTest`.
 - NOBIL export script tests: `python3 -m unittest discover tools/nobil-export`.
 
@@ -56,7 +57,7 @@ cp local.properties.example local.properties   # optional, see comments inside
 | `:core:model` | Pure Kotlin domain models |
 | `:core:security` | Encrypted API-key storage (Android Keystore) |
 | `:core:obd` | Car link core (pure Kotlin): `ReadOnlyObdGuard`, command types, `ObdSession` (first check, polling, disconnect), command log, simulated adapter |
-| `:core:obd-ble` | `ObdBleManager` (Nordic BLE): the only code that writes to the adapter |
+| `:core:obd-ble` | `ObdBleManager` (Nordic BLE): the only code that sends anything to the adapter (read requests, or listening) |
 | `:feature:vehicles` | Car profiles (pure Kotlin) with planner values and OBD codes: `Fiat500e2021Profile`, `MockVehicleProfile`, `MockCar`. Add new cars here |
 | `:feature:charging` | Open Charge Map, NOBIL cache and merge, price chain, offline charger cache (Room), heights (Open-Meteo), charging planner |
 | `:feature:traffic-se` | SMHI weather (Trafikverket from v0.5) |
