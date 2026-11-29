@@ -23,7 +23,8 @@ kotlin {
 
 dependencies {
     api(project(":core:obd"))
-    implementation(libs.nordic.ble.ktx)
+    // api, not implementation: ObdBleManager extends Nordic's BleManager, so :app must see that supertype.
+    api(libs.nordic.ble.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
 }
