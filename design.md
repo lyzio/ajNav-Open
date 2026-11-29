@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.5.9)
+# Software Design Document (SDD): ajNav (v1.6)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -231,6 +231,17 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
   * **Logoskärm i bilen (beslut 2026-11-26):** Knapp i bilens åtgärdsrad, *Dölj karta* / *Visa karta*, endast i fri körning (ingen aktiv rutt). Kartan ersätts av en mörk yta med ajNav-logotypen och hastighetsmärket (hastighet + gräns). Framtid: aktuell batterinivå och beräknad räckvidd (v0.4–v0.5). Startas en rutt (från bil eller telefon) visas kartan automatiskt igen.
   * **Notiser (`CarToast`):** Varning vid trafikstörning framåt (Trafikverket) eller om batteriet beräknas nå `< 8 %` före planerat stopp.
 
+### 4.8 Reseläge (`TravelModeController`, v0.5, beslut 2026-11-29)
+Inspirerat av ett annat elbilsnavigeringsprojekt. **Utan rutt och utan att skriva något** visar appen platserna framför bilen och laddmöjligheterna vid var och en.
+* **Vägar:** motorvägar **och** större vägar (E-vägar, riksvägar; Mapbox vägklass `motorway`, `trunk` och större `primary`). Inte mindre vägar.
+* **Var bilen är och vart den är på väg:** Mapbox kartmatchning över flera GPS-positioner (inte en enskild punkt) och Mapbox **Electronic Horizon** i fri körning, som räknar fram den mest sannolika vägen framåt. Electronic Horizon är en publik beta vars prissättning kan ändras och körs på användarens egen Mapbox-nyckel: **används med reserv**, dvs. är den otillgänglig eller börjar kosta stängs Reseläget av utan att något annat påverkas. Aktuella villkor kontrolleras före build brief.
+* **Platser framåt:** på motorväg avfarter och rastplatser/serviceområden (Electronic Horizons vägobjekt: trafikplatser, rastplatser, service). På större vägar orter och större korsningar. Framförhållning ca 100 km på motorväg, ca 30–50 km på större vägar (vägen framåt är osäkrare).
+* **Per plats:** närmaste snabbladdare (OCM + NOBIL, fungerar offline), **extra minuter** för stoppet (riktig rutt från vägen till laddaren och tillbaka i samma riktning, inte fågelvägen; antalet ruttanrop begränsas och cachas eftersom de räknas mot användarens Mapbox-kvot), **ankomst-SoC** och vilken laddare som är **den sista som nås**. Batterinivån tas från bilkopplingen när den är ansluten (live-SoC), annars från inskriven %.
+* **Inom gångavstånd** (ca 7 min) från laddaren: mat, toaletter, butik. Källa: **OpenStreetMap via Overpass** (nyckelfri).
+* **Tryck på en plats:** röstvägledning till laddaren och därefter tillbaka upp på vägen i rätt riktning (rutt via laddaren till en punkt på vägen efter platsen).
+* **Skärmar:** telefon och Android Auto (bilen: max 6 rader under körning).
+* **Integritet:** positioner längs vägen framåt skickas till Mapbox (ruttanrop) och laddarens position till Overpass; integritetspolicyn uppdateras före v0.5.
+
 ---
 
 ## 5. Leveransordning (versionsplan)
@@ -240,12 +251,13 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 2. **v0.2 – Android Auto:** `EvCarAppService`, `automotive_app_desc.xml`, `MainNavigationScreen`, `DestinationSearchScreen`, `QuickDestinationsScreen` (Hem/Jobb/senaste), `RoutePreviewScreen` samt synk telefon ↔ bil (se 4.7 C). *Test: direkt i den riktiga bilen (stock Android-telefon).*
 3. **v0.3 – Laddstopp utan bilkoppling:** `:feature:vehicles` (`Fiat500e2021Profile` med kapacitet och laddkurva), `:feature:charging` (`OpenChargeMapProvider`, `ChainedTariffProvider`, Room offline-cache), Open-Meteo Elevation, SMHI-väder samt `EvRoutePlannerUseCase` med **manuellt inmatad SoC %** (`TelemetrySource.MANUAL`). Flikarna Operatörer & Priser, `ChargerListScreen` i Android Auto. Dessutom från v0.2-testerna: bilpilen ritas ovanför ruttlinjen, kartteman (grön mörk + ljus, Auto/Mörk/Ljus), logoskärm i bilen samt val av röstmotor och röstspråk (se 4.7 C). Webbplatsen (GitHub Pages) flyttas till `docs/` på `master` och utökas med Hem (funktioner + skärmbilder), Färdplan/status och FAQ/support, på engelska; integritetspolicyns adress behålls. *Test: planera en verklig resa och jämför med utfallet.*
 4. **v0.4 – OBD-anslutning + NOBIL-data:** NOBIL-stationsdata för Sverige och Norge via GitHub-cache (se 4.4 C), sammanslagen med OCM och använd i laddarrankningen. Live-status via Enova flyttas till v0.5 (beslut 2026-11-29; villkoren granskas först, D30). Lantmäteriet-steget i adresssökningen är med bara om användaren har lagt in nyckel. **OBD:** `:core:obd` (`ObdBleManager`, `ReadOnlyObdGuard`), Fiat-profilens `pollingCommands`, `MockVehicleProfile`, `VehicleTelemetryService` (ForegroundService, WakeLock, BLE-behörigheter) och Dashboard-fliken med live-data. Manuell SoC finns kvar som reserv. Dessutom från v0.3-testerna: vägnummer i tal, kort instruktionstext rondellikon med rätt avfart närmare, hastighetsstyrd kartzoom med 3D-lutning, banderollfärg efter vägtyp, dark/light efter bilen med växling under rutt, samt bättre adresssökning (reservkälla, nål på kartan, utredning av Lantmäteriets adressdata) (se 4.7 C). *Test: anslut till Fiat 500e och verifiera avläsningar (inkl. PID:ar markerade "alt.").*
-5. **v0.5 – Live-planering:** NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. *Test: verkliga resor.*
+5. **v0.5 – Live-planering + Reseläge:** Reseläge utan rutt på motorvägar och större vägar (se 4.8). NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. *Test: verkliga resor.*
 6. **v1.0 – Release** efter verifierade tester i bil.
 
 ---
 
 ## 6. Ändringslogg
+* **v1.6 (2026-11-29):** Nytt Reseläge (4.8) i v0.5: platser framåt utan rutt (motorvägar + större vägar), närmaste laddare, extra minuter, ankomst-SoC, sista nåbara laddare, gångavstånd via OpenStreetMap, tryck för vägledning och tillbaka på vägen; telefon + Android Auto; Mapbox Electronic Horizon med reserv.
 * **v1.5.9 (2026-11-29):** Första-anslutningskontrollen börjar med 30 s passiv lyssning (`ATMA`, inga frågor till bilen) per protokollvariant; hörs trafik stannar appen och användaren väljer om läsfrågor ska skickas. `ATMA` + stopptecken tillåts bara i lyssningssteget. Ordval "läsfråga" i stället för "skriva" (4.3 B).
 * **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B). Spärren blockerar även `22 F180`–`F19F` (VIN m.m.).
 * **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
