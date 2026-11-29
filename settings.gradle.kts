@@ -45,6 +45,8 @@ rootProject.name = "ajnav"
 include(":app")
 include(":core:model")
 include(":core:security")
+include(":core:obd")
+include(":core:obd-ble")
 include(":feature:vehicles")
 include(":feature:charging")
 include(":feature:traffic-se")
