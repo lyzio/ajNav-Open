@@ -89,7 +89,7 @@ Rena domänmodeller utan Android-beroenden:
 Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` direkt innan BLE-skrivning. Spärren är en **exakt vitlista** – allt som inte uttryckligen står här blockeras:
 * **Tillåtna AT/ST-kommandon (endast adapter-uppsättning):** `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATH1`, `ATSP6`, `ATSP7`, samt `ATSH`, `ATCP`, `ATFCSH` och `ATCRA` (endast med de exakta värden som aktiv bilprofil deklarerar). *(v1.5.8, beslut 2026-11-29: `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` tillkommer för Fiat 500e:s 29-bitars CAN. Alla är adapterinställningar som aldrig når bilen som kommandon.)*
 * **Tillåtna OBD2/UDS-tjänster:** Endast `01` (Live data) och `22` (UDS ReadDataByIdentifier) – och **endast de exakta kommandon som finns i aktiv bilprofils `pollingCommands`** (laddnings-, förbruknings- och navigeringsdata).
-* **Uttryckligen utanför scope (blockeras):** `03`/`07`/`19` (felkoder/DTC), `09` (VIN/Fordonsinfo), `ATRV` (12V-spänning).
+* **Uttryckligen utanför scope (blockeras):** `03`/`07`/`19` (felkoder/DTC), `09` (VIN/Fordonsinfo), `ATRV` (12V-spänning). *(v1.5.8)* Även tjänst `22` mot identifierarna `F180`–`F19F` (ECU- och fordonsidentitet, bl.a. VIN `F190`) blockeras, oavsett vad en bilprofil deklarerar.
 * **Explicit blockerade tjänster:** `04` (Clear DTC), `10` (DiagnosticSessionControl – appen stannar alltid i säker Default Session `0x01`), `11` (ECUReset), `14` (ClearDiagnosticInformation), `27` (SecurityAccess), `2E`/`3D` (Write), `2F`/`31` (IO/Routine Control), `34`/`36`/`37` (Flashing).
 * **Flera lås (beslut 2026-11-29, v0.4):** Vitlistan ensam räcker inte; fyra lager skyddar bilen:
   1. **Lås vid sändpunkten:** `ReadOnlyObdGuard` ligger *inuti* den enda funktion som kan skriva till adaptern (`ObdBleManager`-sändaren). Inget annat kodstycke kan skicka, och ingen anropare kan hoppa över kontrollen.
@@ -242,7 +242,7 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 ---
 
 ## 6. Ändringslogg
-* **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B).
+* **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B). Spärren blockerar även `22 F180`–`F19F` (VIN m.m.).
 * **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
 * **v1.5.7 (2026-11-29):** NOBIL-exporten körs månadsvis i stället för dagligen (4.4 C).
 * **v1.5.5 (2026-11-29):** Enova live-status flyttas från v0.4 till v0.5. Testresa för NOBIL/laddare i v0.4: Malmö–Stockholm.
