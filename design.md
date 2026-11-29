@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.6.2)
+# Software Design Document (SDD): ajNav (v1.6.3)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -207,6 +207,11 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
 3. **Operatörer & Priser:** Lista över OCM-operatörer för val av favoriter samt inmatning av egna abonnemangspriser (kr/kWh).
 4. **Inställningar & API-nycklar:** Val av bilprofil (`Fiat500e2021Profile`, etc.), val av geokodningsmotor (Photon/Mapbox), säkerhetsmarginaler och BYOK-formulär för API-nycklar.
 
+**Fynd från v0.4-test på telefon, åtgärdas i v0.5 (beslut 2026-11-29, v1.6.3):**
+* **Karttemaknappen (Auto/Dag/Natt):** endast ikon, uppe till höger under sökfältet, tillsammans med kompassen. Återcentreringsknappen ligger kvar. Bilskärmen ändras inte.
+* **Inga överlapp:** kompassen får inte överlappa sökfältet, och Mapbox-logotypen och ⓘ-knappen ska alltid vara helt synliga (Mapbox-krav), inte täckta av Hem-/Jobb-korten.
+* **Bilpilens position:** fynd: inomhus och stillastående placerades pilen på närmaste väg, medan en annan kartapp på samma telefon visade rätt plats. Beslut: **pilen snäpps till väg endast under körning**; stillastående eller till fots visas den verkliga GPS-positionen. Orsaken är inte verifierad i koden (vägsnäppning är en gissning): den kontrolleras först, och är det något annat tas det upp med ägaren.
+
 #### C. Android Auto (`EvCarAppService` & `MainNavigationScreen`)
 * **Manifest & Deklaration:** Inkluderar `res/xml/automotive_app_desc.xml` (`<uses name="template" />`) samt `<category android:name="androidx.car.app.category.NAVIGATION" />` i `AndroidManifest.xml`.
 * **Strikta Car App Templates:** Följer Android Auto UX-riktlinjer (inga fria Compose-vyer på bilskärmen, max 6 listobjekt per skärm under körning):
@@ -253,12 +258,13 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 2. **v0.2 – Android Auto:** `EvCarAppService`, `automotive_app_desc.xml`, `MainNavigationScreen`, `DestinationSearchScreen`, `QuickDestinationsScreen` (Hem/Jobb/senaste), `RoutePreviewScreen` samt synk telefon ↔ bil (se 4.7 C). *Test: direkt i den riktiga bilen (stock Android-telefon).*
 3. **v0.3 – Laddstopp utan bilkoppling:** `:feature:vehicles` (`Fiat500e2021Profile` med kapacitet och laddkurva), `:feature:charging` (`OpenChargeMapProvider`, `ChainedTariffProvider`, Room offline-cache), Open-Meteo Elevation, SMHI-väder samt `EvRoutePlannerUseCase` med **manuellt inmatad SoC %** (`TelemetrySource.MANUAL`). Flikarna Operatörer & Priser, `ChargerListScreen` i Android Auto. Dessutom från v0.2-testerna: bilpilen ritas ovanför ruttlinjen, kartteman (grön mörk + ljus, Auto/Mörk/Ljus), logoskärm i bilen samt val av röstmotor och röstspråk (se 4.7 C). Webbplatsen (GitHub Pages) flyttas till `docs/` på `master` och utökas med Hem (funktioner + skärmbilder), Färdplan/status och FAQ/support, på engelska; integritetspolicyns adress behålls. *Test: planera en verklig resa och jämför med utfallet.*
 4. **v0.4 – OBD-anslutning + NOBIL-data:** NOBIL-stationsdata för Sverige och Norge via GitHub-cache (se 4.4 C), sammanslagen med OCM och använd i laddarrankningen. Live-status via Enova flyttas till v0.5 (beslut 2026-11-29; villkoren granskas först, D30). Lantmäteriet-steget i adresssökningen är med bara om användaren har lagt in nyckel. **OBD:** `:core:obd` (`ObdBleManager`, `ReadOnlyObdGuard`), Fiat-profilens `pollingCommands`, `MockVehicleProfile`, `VehicleTelemetryService` (ForegroundService, WakeLock, BLE-behörigheter) och Dashboard-fliken med live-data. Manuell SoC finns kvar som reserv. Dessutom från v0.3-testerna: vägnummer i tal, kort instruktionstext rondellikon med rätt avfart närmare, hastighetsstyrd kartzoom med 3D-lutning, banderollfärg efter vägtyp, dark/light efter bilen med växling under rutt, samt bättre adresssökning (reservkälla, nål på kartan, utredning av Lantmäteriets adressdata) (se 4.7 C). *Test: anslut till Fiat 500e och verifiera avläsningar (inkl. PID:ar markerade "alt.").*
-5. **v0.5 – Live-planering + Reseläge:** Reseläge utan rutt på motorvägar och större vägar (se 4.8). NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. *Test: verkliga resor.*
+5. **v0.5 – Live-planering + Reseläge:** Reseläge utan rutt på motorvägar och större vägar (se 4.8). NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. Dessutom från v0.4-testerna: karttemaknappens placering, överlapp på navigeringsskärmen och bilpilens position (se 4.7 B). *Test: verkliga resor.*
 6. **v1.0 – Release** efter verifierade tester i bil.
 
 ---
 
 ## 6. Ändringslogg
+* **v1.6.3 (2026-11-29):** Fynd från v0.4-test till v0.5: karttemaknappen flyttas upp till höger, inga överlapp (kompass, Mapbox-logotyp/ⓘ) och vägsnäppning endast under körning (4.7 B).
 * **v1.6.2 (2026-11-29):** CI körs automatiskt bara på `master`; andra grenar för hand (2 Tech stack, Bygge).
 * **v1.6.1 (2026-11-29):** Versionskoden sätts automatiskt i CI (1000 + körningsnummer) så att samma kod aldrig återanvänds (2 Tech stack, Bygge).
 * **v1.6 (2026-11-29):** Nytt Reseläge (4.8) i v0.5: platser framåt utan rutt (motorvägar + större vägar), närmaste laddare, extra minuter, ankomst-SoC, sista nåbara laddare, gångavstånd via OpenStreetMap, tryck för vägledning och tillbaka på vägen; telefon + Android Auto; Mapbox Electronic Horizon med reserv.
