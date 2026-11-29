@@ -8,6 +8,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.lyzio.ajnav.core.security.ApiKeyRepository
 import io.github.lyzio.ajnav.feature.navigation.data.NavPreferencesRepository
 import io.github.lyzio.ajnav.feature.navigation.geocoding.GeocodingProvider
+import io.github.lyzio.ajnav.feature.navigation.session.DisplayTheme
 import io.github.lyzio.ajnav.feature.navigation.session.MapboxBootstrap
 import io.github.lyzio.ajnav.feature.navigation.session.TripController
 import javax.inject.Inject
@@ -21,6 +22,7 @@ class AjNavCarAppService : CarAppService() {
     @Inject lateinit var prefs: NavPreferencesRepository
     @Inject lateinit var apiKeys: ApiKeyRepository
     @Inject lateinit var bootstrap: MapboxBootstrap
+    @Inject lateinit var theme: DisplayTheme
 
     override fun createHostValidator(): HostValidator {
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -35,5 +37,5 @@ class AjNavCarAppService : CarAppService() {
     }
 
     override fun onCreateSession(): Session =
-        AjNavCarSession(CarDeps(trip, geocoding, prefs), apiKeys, bootstrap)
+        AjNavCarSession(CarDeps(trip, geocoding, prefs, theme), apiKeys, bootstrap)
 }

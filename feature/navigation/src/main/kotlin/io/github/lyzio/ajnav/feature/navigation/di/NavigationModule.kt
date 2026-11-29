@@ -6,7 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.github.lyzio.ajnav.feature.navigation.geocoding.GeocodingProvider
-import io.github.lyzio.ajnav.feature.navigation.geocoding.PhotonGeocodingProvider
+import io.github.lyzio.ajnav.feature.navigation.geocoding.ChainedGeocodingProvider
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import javax.inject.Singleton
@@ -16,8 +16,9 @@ import kotlinx.serialization.json.Json
 @InstallIn(SingletonComponent::class)
 abstract class NavigationModule {
 
+    /** T7: Photon → Lantmäteriet (with the user's key) → Mapbox. */
     @Binds
-    abstract fun bindGeocoding(impl: PhotonGeocodingProvider): GeocodingProvider
+    abstract fun bindGeocoding(impl: ChainedGeocodingProvider): GeocodingProvider
 
     companion object {
         @Provides

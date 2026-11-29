@@ -25,12 +25,9 @@ internal object CarMappers {
     }
 
     fun routingInfo(m: ManeuverUi): RoutingInfo {
-        val step = Step.Builder(m.primaryText)
-            .setManeuver(
-                Maneuver.Builder(maneuverType(m.type, m.modifier, m.drivingSide))
-                    .setIcon(CarGraphics.maneuverIcon(m.type, m.modifier, m.drivingSide))
-                    .build(),
-            )
+        // T2: short text on the car too; the voice keeps the full sentence.
+        val step = Step.Builder(m.shortText)
+            .setManeuver(maneuver(m))
             .apply {
                 if (m.lanes.isNotEmpty()) {
                     m.lanes.forEach { addLane(lane(it)) }
@@ -42,6 +39,25 @@ internal object CarMappers {
             .setCurrentStep(step, distance(m.distanceRemainingM))
             .build()
     }
+
+    /** T3: roundabouts carry the real exit number and angle when Mapbox gives them. */
+    private fun maneuver(m: ManeuverUi): Maneuver {
+        val icon = CarGraphics.maneuverIcon(m.type, m.modifier, m.drivingSide, m.degrees, m.roundaboutExit, m.exitNumber)
+        val leftHand = m.drivingSide == "left"
+        val exit = m.roundaboutExit
+        val angle = m.degrees?.let { kotlin.math.round(it).toInt() }?.coerceIn(1, 360)
+        if (m.type in ROUNDABOUT_TYPES && exit != null && exit > 0 && angle != null) {
+            val type = if (leftHand) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE else Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW_WITH_ANGLE
+            return Maneuver.Builder(type)
+                .setRoundaboutExitNumber(exit)
+                .setRoundaboutExitAngle(angle)
+                .setIcon(icon)
+                .build()
+        }
+        return Maneuver.Builder(maneuverType(m.type, m.modifier, m.drivingSide)).setIcon(icon).build()
+    }
+
+    private val ROUNDABOUT_TYPES = setOf("roundabout", "rotary", "roundabout turn")
 
     fun travelEstimate(p: ProgressUi): TravelEstimate {
         val arrival = ZonedDateTime.ofInstant(Instant.ofEpochMilli(p.etaEpochMs), ZoneId.systemDefault())

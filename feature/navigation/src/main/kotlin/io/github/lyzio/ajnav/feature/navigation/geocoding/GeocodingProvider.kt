@@ -19,7 +19,8 @@ interface GeocodingProvider {
     suspend fun search(query: String, near: GeoPoint?): List<Place>
 }
 
-/** Default, key-free geocoder: Photon by komoot (OpenStreetMap data). */
+/** Default, key-free geocoder: Photon by komoot (OpenStreetMap data). First in the T7 chain. */
+@javax.inject.Singleton
 class PhotonGeocodingProvider @Inject constructor(
     private val client: HttpClient,
     private val json: Json,
@@ -55,7 +56,7 @@ class PhotonGeocodingProvider @Inject constructor(
     }
 
     private companion object {
-        const val USER_AGENT = "ajNav/0.3 (+https://github.com/lyzio/ajNav-Open)"
+        const val USER_AGENT = "ajNav/0.4 (+https://github.com/lyzio/ajNav-Open)"
     }
 }
 

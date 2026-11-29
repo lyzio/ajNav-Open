@@ -29,6 +29,7 @@ kapt { correctErrorTypes = true }
 dependencies {
     api(project(":core:model"))
     api(project(":feature:charging"))
+    implementation(project(":core:security"))
 
     api(libs.mapbox.navigation)
 
@@ -54,4 +55,6 @@ dependencies {
     implementation(libs.ktor.client.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
 }

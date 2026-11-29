@@ -16,8 +16,8 @@ import com.mapbox.maps.renderer.widget.BitmapWidget
 import com.mapbox.maps.renderer.widget.WidgetPosition
 import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
 import io.github.lyzio.ajnav.feature.navigation.R
-import io.github.lyzio.ajnav.feature.navigation.data.MapTheme
 import io.github.lyzio.ajnav.feature.navigation.data.NavPreferencesRepository
+import io.github.lyzio.ajnav.feature.navigation.session.DisplayTheme
 import io.github.lyzio.ajnav.feature.navigation.session.MapRenderer
 import io.github.lyzio.ajnav.feature.navigation.session.NavMode
 import io.github.lyzio.ajnav.feature.navigation.session.TripController
@@ -39,6 +39,7 @@ internal class CarMapController(
     private val trip: TripController,
     private val prefs: NavPreferencesRepository,
     private val display: CarDisplayState,
+    private val theme: DisplayTheme,
 ) : MapboxCarMapObserver {
 
     private var renderer: MapRenderer? = null
@@ -94,15 +95,14 @@ internal class CarMapController(
                 widget.updateBitmap(CarGraphics.speedBadge(speed, limit, density))
             }
         }
-        // Map theme (N1): Auto follows the car's day/night signal.
+        // Map theme (N1, T6): Auto follows the car's day/night signal; switchable mid-route.
         s.launch {
-            combine(prefs.mapTheme, display.carDark) { theme, carDark ->
-                when (theme) {
-                    MapTheme.AUTO -> carDark
-                    MapTheme.DARK -> true
-                    MapTheme.LIGHT -> false
-                }
-            }.distinctUntilChanged().collect { dark -> r.applyTheme(dark) }
+            combine(prefs.mapTheme, theme.carDark) { chosen, _ ->
+                theme.resolve(chosen, phoneDark = carContext.isDarkMode, onCarScreen = true)
+            }.distinctUntilChanged().collect { dark ->
+                android.util.Log.i(DisplayTheme.TAG, "Car map theme: ${if (dark) "dark" else "light"}")
+                r.applyTheme(dark)
+            }
         }
         // Logo screen (N2): only in free drive; the map returns as soon as a trip starts.
         s.launch {
@@ -160,11 +160,12 @@ internal class CarMapController(
     /** Keep the car marker in the lower part of the free map area, clear of the cards. */
     private fun applyPadding(r: MapRenderer, insets: EdgeInsets, visibleHeight: Int, density: Float) {
         val pad = 24.0 * density
+        // T4: the car arrow sits in the lower part of the free area, looking ahead.
         r.setPadding(
             following = EdgeInsets(
-                insets.top + pad,
+                insets.top + visibleHeight * 0.35,
                 insets.left + pad,
-                insets.bottom + visibleHeight * 0.3,
+                insets.bottom + pad,
                 insets.right + pad,
             ),
             overview = EdgeInsets(

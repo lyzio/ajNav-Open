@@ -16,6 +16,11 @@ enum class ApiKey(internal val storageKey: String) {
     MAPBOX_PUBLIC_TOKEN("mapbox_public_token"),
     /** Open Charge Map (required for charging stops, from v0.3). */
     OCM_API_KEY("ocm_api_key"),
+    /**
+     * Lantmäteriet Belägenhetsadress Direkt (optional, v0.4, decision D32): the user's own key from
+     * Lantmäteriet's API portal. The address search uses it only when it is set.
+     */
+    LANTMATERIET_API_KEY("lantmateriet_api_key"),
 }
 
 private val Context.secureKeyStore by preferencesDataStore(name = "secure_keys")
@@ -51,5 +56,6 @@ class ApiKeyRepository @Inject constructor(
     private fun buildConfigDefault(key: ApiKey): String? = when (key) {
         ApiKey.MAPBOX_PUBLIC_TOKEN -> BuildConfig.MAPBOX_PUBLIC_TOKEN.takeIf { it.isNotBlank() }
         ApiKey.OCM_API_KEY -> BuildConfig.OCM_API_KEY.takeIf { it.isNotBlank() }
+        ApiKey.LANTMATERIET_API_KEY -> BuildConfig.LANTMATERIET_API_KEY.takeIf { it.isNotBlank() }
     }
 }

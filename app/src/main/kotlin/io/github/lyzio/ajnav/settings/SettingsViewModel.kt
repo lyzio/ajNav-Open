@@ -12,6 +12,7 @@ import io.github.lyzio.ajnav.feature.navigation.data.MapTheme
 import io.github.lyzio.ajnav.feature.navigation.data.NavPreferencesRepository
 import io.github.lyzio.ajnav.feature.navigation.data.VoiceEngine
 import io.github.lyzio.ajnav.feature.navigation.data.VoiceLanguage
+import io.github.lyzio.ajnav.feature.navigation.session.DisplayTheme
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,7 @@ class SettingsViewModel @Inject constructor(
     private val navPrefs: NavPreferencesRepository,
     private val chargingPrefs: ChargingPreferencesRepository,
     charging: ChargingPlanService,
+    displayTheme: DisplayTheme,
 ) : ViewModel() {
 
     /** Date of the NOBIL station data on the phone (About). */
@@ -33,6 +35,11 @@ class SettingsViewModel @Inject constructor(
         apiKeys.observe(ApiKey.MAPBOX_PUBLIC_TOKEN).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val ocmKey: StateFlow<String?> =
         apiKeys.observe(ApiKey.OCM_API_KEY).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val lantmaterietKey: StateFlow<String?> =
+        apiKeys.observe(ApiKey.LANTMATERIET_API_KEY).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** T6: the car's last day/night signal (for checking the dark-map finding). */
+    val carSignal: StateFlow<String?> = displayTheme.lastSignal
 
     val voiceEnabled: StateFlow<Boolean> =
         navPrefs.voiceEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -47,6 +54,7 @@ class SettingsViewModel @Inject constructor(
 
     fun saveMapboxToken(token: String) = launch { apiKeys.set(ApiKey.MAPBOX_PUBLIC_TOKEN, token) }
     fun saveOcmKey(key: String) = launch { apiKeys.set(ApiKey.OCM_API_KEY, key) }
+    fun saveLantmaterietKey(key: String) = launch { apiKeys.set(ApiKey.LANTMATERIET_API_KEY, key) }
     fun setVoiceEnabled(enabled: Boolean) = launch { navPrefs.setVoiceEnabled(enabled) }
     fun setVoiceEngine(engine: VoiceEngine) = launch { navPrefs.setVoiceEngine(engine) }
     fun setVoiceLanguage(language: VoiceLanguage) = launch { navPrefs.setVoiceLanguage(language) }

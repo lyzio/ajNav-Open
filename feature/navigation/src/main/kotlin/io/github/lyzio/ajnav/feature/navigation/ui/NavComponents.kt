@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +74,8 @@ import androidx.compose.ui.unit.sp
 import io.github.lyzio.ajnav.core.model.FavouriteSlot
 import io.github.lyzio.ajnav.core.model.Place
 import io.github.lyzio.ajnav.feature.navigation.session.LaneUi
+import io.github.lyzio.ajnav.feature.navigation.session.ManeuverText
+import io.github.lyzio.ajnav.feature.navigation.session.RoadKind
 import io.github.lyzio.ajnav.feature.navigation.session.ManeuverUi
 import io.github.lyzio.ajnav.feature.navigation.session.ProgressUi
 import io.github.lyzio.ajnav.feature.navigation.session.RouteSummary
@@ -98,12 +101,24 @@ internal fun GlassCard(
 
 // ------------------------------------------------------------------ active navigation
 
+/** T5: Swedish sign colours for the banner (green motorway/clearway, blue other roads). */
+internal object SignColors {
+    val Motorway = Color(0xFF00703C)
+    val Public = Color(0xFF0B5CA8)
+    val ExitBadge = Color(0xFFFFD200)
+}
+
 @Composable
 internal fun ManeuverCard(maneuver: ManeuverUi, modifier: Modifier = Modifier) {
+    val background = when (maneuver.roadKind) {
+        RoadKind.MOTORWAY -> SignColors.Motorway
+        RoadKind.PUBLIC -> SignColors.Public
+        null -> AjColors.Pill
+    }
     Surface(
         modifier = modifier,
         shape = CardShape,
-        color = AjColors.Pill.copy(alpha = 0.96f),
+        color = background.copy(alpha = 0.96f),
         border = BorderStroke(1.dp, AjColors.Teal.copy(alpha = 0.4f)),
         shadowElevation = 10.dp,
     ) {
@@ -117,29 +132,48 @@ internal fun ManeuverCard(maneuver: ManeuverUi, modifier: Modifier = Modifier) {
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(AjColors.Coral),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = maneuverIcon(maneuver.type, maneuver.modifier),
-                        contentDescription = null,
-                        tint = AjColors.Darkest,
-                        modifier = Modifier.size(34.dp),
-                    )
+                    if (ManeuverText.isRoundabout(maneuver.type) && maneuver.degrees != null) {
+                        RoundaboutGlyph(
+                            degrees = maneuver.degrees,
+                            exit = maneuver.roundaboutExit,
+                            leftHand = maneuver.drivingSide == "left",
+                            color = AjColors.Darkest,
+                            modifier = Modifier.size(46.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = maneuverIcon(maneuver.type, maneuver.modifier),
+                            contentDescription = null,
+                            tint = AjColors.Darkest,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            maneuver.distanceText,
+                            color = AjColors.Ice,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        maneuver.exitNumber?.let { exit ->
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp)).background(SignColors.ExitBadge).padding(horizontal = 7.dp, vertical = 1.dp),
+                            ) {
+                                Text(exit, color = Color.Black, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                            }
+                        }
+                    }
                     Text(
-                        maneuver.distanceText,
+                        maneuver.shortText,
                         color = AjColors.Ice,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text(
-                        maneuver.primaryText,
-                        color = AjColors.Ice,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (maneuver.lanes.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
