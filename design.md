@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.6)
+# Software Design Document (SDD): ajNav (v1.6.1)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -22,6 +22,7 @@
 * **Lokal lagring:** Room (SQLite) + Jetpack DataStore (krypterad lagring för API-nycklar).
 * **Dependency Injection:** Hilt.
 * **Bygge (CI):** GitHub Actions bygger APK vid varje push (repot är publikt). `MAPBOX_DOWNLOADS_TOKEN` läggs som GitHub-secret om Mapbox kräver det. CI kontrollerar även att inga `com.google.android.gms`-beroenden finns i appen.
+  * **Versionskod (beslut 2026-11-29, v1.6.1):** En versionskod får aldrig återanvändas (Google Play nekar uppladdning: "Versionskoden 4 har redan använts"). Versionskoden sätts därför **automatiskt i CI: 1000 + körningsnumret** för arbetsflödet *Android build* (`GITHUB_RUN_NUMBER`), så varje bygge får en ny, alltid högre kod. Versionsnamnet (0.4, 0.5 …) sätts fortfarande för hand. Lokala byggen utan CI får koden 5 och laddas aldrig upp.
 * **Appens språk:** Engelska.
 * **UI-tema (LyzLarm-paletten, från UI-mockup 2026-11-25):** Mörkt tema. Bakgrund `#1B2F33`, kort `#243D42`, kantlinjer `#2C474D`, aktiv/nästa sväng `#006266`, rutt/framsteg `#4FB3A9`, bilmarkör/CTA `#ED4C67`, text `#D3DEE0`/`#EEF3F3`, dämpad text `#A9BCC0`. Mörk kartstil, turkos ruttlinje, korallröd bilmarkör.
   * *Obs Android Auto (v0.2):* Bilskärmen tillåter endast Googles fasta mallar. Karta, rutt och bilmarkör kan stylas fritt; svängkort, ETA-fält och listor följer Android Autos egen layout.
@@ -257,6 +258,7 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 ---
 
 ## 6. Ändringslogg
+* **v1.6.1 (2026-11-29):** Versionskoden sätts automatiskt i CI (1000 + körningsnummer) så att samma kod aldrig återanvänds (2 Tech stack, Bygge).
 * **v1.6 (2026-11-29):** Nytt Reseläge (4.8) i v0.5: platser framåt utan rutt (motorvägar + större vägar), närmaste laddare, extra minuter, ankomst-SoC, sista nåbara laddare, gångavstånd via OpenStreetMap, tryck för vägledning och tillbaka på vägen; telefon + Android Auto; Mapbox Electronic Horizon med reserv.
 * **v1.5.9 (2026-11-29):** Första-anslutningskontrollen börjar med 30 s passiv lyssning (`ATMA`, inga frågor till bilen) per protokollvariant; hörs trafik stannar appen och användaren väljer om läsfrågor ska skickas. `ATMA` + stopptecken tillåts bara i lyssningssteget. Ordval "läsfråga" i stället för "skriva" (4.3 B).
 * **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B). Spärren blockerar även `22 F180`–`F19F` (VIN m.m.).
