@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.5.7)
+# Software Design Document (SDD): ajNav (v1.5.8)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -87,7 +87,7 @@ Rena domänmodeller utan Android-beroenden:
 
 #### B. Hårdvarunära Read-Only- & minimal-spärr (`ReadOnlyObdGuard`)
 Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` direkt innan BLE-skrivning. Spärren är en **exakt vitlista** – allt som inte uttryckligen står här blockeras:
-* **Tillåtna AT/ST-kommandon (endast adapter-uppsättning):** `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH1`, `ATSP6`, samt `ATSH xxx` (endast headers som aktiv bilprofil deklarerar).
+* **Tillåtna AT/ST-kommandon (endast adapter-uppsättning):** `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATH1`, `ATSP6`, `ATSP7`, samt `ATSH`, `ATCP`, `ATFCSH` och `ATCRA` (endast med de exakta värden som aktiv bilprofil deklarerar). *(v1.5.8, beslut 2026-11-29: `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` tillkommer för Fiat 500e:s 29-bitars CAN. Alla är adapterinställningar som aldrig når bilen som kommandon.)*
 * **Tillåtna OBD2/UDS-tjänster:** Endast `01` (Live data) och `22` (UDS ReadDataByIdentifier) – och **endast de exakta kommandon som finns i aktiv bilprofils `pollingCommands`** (laddnings-, förbruknings- och navigeringsdata).
 * **Uttryckligen utanför scope (blockeras):** `03`/`07`/`19` (felkoder/DTC), `09` (VIN/Fordonsinfo), `ATRV` (12V-spänning).
 * **Explicit blockerade tjänster:** `04` (Clear DTC), `10` (DiagnosticSessionControl – appen stannar alltid i säker Default Session `0x01`), `11` (ECUReset), `14` (ClearDiagnosticInformation), `27` (SecurityAccess), `2E`/`3D` (Write), `2F`/`31` (IO/Routine Control), `34`/`36`/`37` (Flashing).
@@ -96,6 +96,10 @@ Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` d
   2. **Byggbrytande tester:** CI misslyckas om ett kommando utanför vitlistan kan skapas, om någon annan kod än den skyddade sändaren pratar med adaptern, eller om en blockerad tjänst (`04`, `10`, `11`, `14`, `27`, `2E`, `3D`, `2F`, `31`, `34`, `36`, `37`, `03`, `07`, `19`, `09`, `ATRV`) någonsin accepteras.
   3. **Lyssna-först vid första anslutning:** Mot en ny bil/profil skickas bara adapterns uppsättningskommandon och första läsbegäran; appen stannar vid första oväntade svar. **Kommandologg** i Inställningar visar varje skickat kommando och svar.
   4. **Automatisk frånkoppling:** Vid felsvar från bilen eller onormalt beteende kopplar appen från och återansluter bara när användaren trycker.
+* **Förtydliganden (beslut 2026-11-29, v1.5.8):**
+  * **All återanslutning kräver tryck.** Även när bilen stängs av (bilen slutar svara, `NO DATA`, timeout) eller Bluetooth-länken bryts kopplar appen från och väntar på att användaren trycker *Anslut*. Ingen automatisk återanslutning. (Acceptanstestet i v0.4 ändras därefter: "återansluter efter ett tryck".)
+  * **Första anslutningen är bara en kontroll.** Mot en ny adapter/profil skickas uppsättningskommandona och en läsning per kod. Svaren visas tillsammans med kommandologgen; appen stannar och användaren trycker en gång på *Starta livedata*. Därefter ansluter appen normalt. "Inte tillgänglig"-svar för en kod (`NO DATA`, `7F 22 31`/`12`/`11`) räknas inte som oväntade utan gör att nästa kod/variant provas.
+  * **Modulindelning:** `:core:obd` är ren Kotlin (spärr, kommandotyper, session, kommandologg, simulerad bil) och kan testas utan Android. `:core:obd-ble` innehåller `ObdBleManager` (Nordic BLE), vars enda sändfunktion är den spärrade `send()` i basklassen `GuardedAdapterLink`.
 
 #### C. Utbytbara Bilprofiler (`VehiclePidProfile`)
 ```kotlin
@@ -114,7 +118,9 @@ interface VehiclePidProfile {
 * **Standardprofil 1: `Fiat500e2021Profile`**
   * Massa: `1465f` kg (inkl. förare). Kapacitet: `37.3f` kWh netto (`42.0f` kWh brutto). Optimal batteritemp: `20.0f` °C. Coldgate-tröskel: `15.0f` °C.
   * **3-stegs laddkurva:** `0–50 % -> 85 kW`, `50–80 % -> 55 kW`, `80–100 % -> 20 kW`.
-  * Protokoll: `ATSP6` (ISO 15765-4 CAN 11/500).
+  * **Två kodvarianter (beslut 2026-11-29, v1.5.8):** Ägare av Fiat 500e (2020+) rapporterar att bilen använder 29-bitars CAN med andra koder än nedanstående variant B. Variant A provas först, variant B är reserv ("alt."). Båda verifieras i bilen (D4); formlerna är obekräftade.
+  * **Variant A (community, provas först):** `ATSP7` (ISO 15765-4 CAN 29/500), `ATH0`, `ATCP18`, `ATSHDA44F1`, `ATFCSH18DA44F1`, `ATCRA18DAF144`. Polling (UDS `22`): SoC `22 A0 10`, batteritemp `22 A0 09`, HV-spänning `22 A0 11`, HV-ström `22 A0 0A`.
+  * **Variant B (designens ursprungliga, "alt."):** Protokoll `ATSP6` (ISO 15765-4 CAN 11/500), `ATH1`.
   * Polling (UDS Service `22` mot BECM `ATSH 7E4`):
     * Display SoC (%): `22 20 02` (alt. `22 01 01`)
     * HV Battery Temp (°C): `22 20 05`
@@ -236,6 +242,7 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 ---
 
 ## 6. Ändringslogg
+* **v1.5.8 (2026-11-29, bygget av v0.4):** Fiat 500e: två kodvarianter, community-koderna (29-bitars CAN, `DA44F1`, `22A0xx`) provas först, designens koder blir reserv (4.3 C). Vitlistan utökas med `ATH0`, `ATSP7`, `ATCP`, `ATFCSH`, `ATCRA` (endast profilens värden). All återanslutning kräver tryck, även efter avstängd bil. Första anslutningen är bara en kontroll som avslutas med ett tryck på *Starta livedata*. `:core:obd` delas i ren Kotlin + `:core:obd-ble` (4.3 B).
 * **v1.5.6 (2026-11-29):** Fyra lås för bilkopplingen (se 4.3 B).
 * **v1.5.7 (2026-11-29):** NOBIL-exporten körs månadsvis i stället för dagligen (4.4 C).
 * **v1.5.5 (2026-11-29):** Enova live-status flyttas från v0.4 till v0.5. Testresa för NOBIL/laddare i v0.4: Malmö–Stockholm.
