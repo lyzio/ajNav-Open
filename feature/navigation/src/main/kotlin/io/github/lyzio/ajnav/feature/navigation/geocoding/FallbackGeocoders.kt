@@ -102,8 +102,8 @@ class MapboxGeocodingProvider @Inject constructor(
             val coords = obj["geometry"]?.jsonObject?.get("coordinates")?.jsonArray ?: return@mapNotNull null
             val lon = coords.getOrNull(0)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
             val lat = coords.getOrNull(1)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
-            val p = obj["properties"]?.jsonObject
-            val name = p?.str("name") ?: p?.str("full_address") ?: return@mapNotNull null
+            val p = obj["properties"]?.jsonObject ?: return@mapNotNull null
+            val name = p.str("name") ?: p.str("full_address") ?: return@mapNotNull null
             val address = p.str("place_formatted") ?: p.str("full_address")?.takeIf { it != name }.orEmpty()
             Place(name = name, address = address, point = GeoPoint(lat, lon))
         }

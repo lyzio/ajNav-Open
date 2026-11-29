@@ -62,12 +62,13 @@ class VehicleTelemetryService : Service() {
                     return@collect
                 }
                 val t = ui.telemetry
+                val soc = t?.socPercent
                 val text = when {
                     ui.status == LinkStatus.CHECKING -> "First connection check…"
-                    t?.socPercent != null -> buildString {
-                        append("${t.socPercent.roundToInt()} %")
-                        t.batteryTempC?.let { append(" · battery ${it.roundToInt()} °C") }
-                        t.powerKw?.let { append(" · ${String.format(java.util.Locale.getDefault(), "%.1f", it)} kW") }
+                    soc != null -> buildString {
+                        append("${soc.roundToInt()} %")
+                        t?.batteryTempC?.let { append(" · battery ${it.roundToInt()} °C") }
+                        t?.powerKw?.let { append(" · ${String.format(java.util.Locale.getDefault(), "%.1f", it)} kW") }
                     }
                     else -> "Connected to the car"
                 }
