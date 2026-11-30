@@ -217,7 +217,7 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
 * **Karttemaknappen (Auto/Dag/Natt):** endast ikon, uppe till höger under sökfältet, tillsammans med kompassen. Återcentreringsknappen ligger kvar. Bilskärmen ändras inte.
 * **Inga överlapp:** kompassen får inte överlappa sökfältet, och Mapbox-logotypen och ⓘ-knappen ska alltid vara helt synliga (Mapbox-krav), inte täckta av Hem-/Jobb-korten.
 * **Bilpilens position:** fynd: inomhus och stillastående placerades pilen på närmaste väg, medan en annan kartapp på samma telefon visade rätt plats. Beslut: **pilen snäpps till väg endast under körning**; stillastående eller till fots visas den verkliga GPS-positionen. Orsaken är inte verifierad i koden (vägsnäppning är en gissning): den kontrolleras först, och är det något annat tas det upp med ägaren.
-* **Integritet:** den verkliga adressen i Lantmäteriet-texten under Inställningar tas bort i v0.5 och försvinner när hela Lantmäteriet-avsnittet tas bort. Verkliga privatpersoners adresser skrivs aldrig i appen, koden eller dokumenten.
+* **Integritet:** den verkliga adressen i Lantmäteriet-texten under Inställningar tas bort i v0.5, när hela Lantmäteriet-avsnittet tas bort. Verkliga privatpersoners adresser skrivs aldrig i appen, koden eller dokumenten.
 
 #### C. Android Auto (`EvCarAppService` & `MainNavigationScreen`)
 * **Manifest & Deklaration:** Inkluderar `res/xml/automotive_app_desc.xml` (`<uses name="template" />`) samt `<category android:name="androidx.car.app.category.NAVIGATION" />` i `AndroidManifest.xml`.
