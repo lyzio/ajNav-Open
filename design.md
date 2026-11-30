@@ -1,4 +1,4 @@
-# Software Design Document (SDD): ajNav (v1.6.3)
+# Software Design Document (SDD): ajNav (v1.6.4)
 
 ## 1. Projektöversikt & Kärnprinciper
 **ajNav** är en modulär, öppen källkods-applikation för Android och Android Auto byggd för elbilsförare. Appen kombinerar turn-by-turn-navigering med realtidsdata från bilen via OBD2 (BLE), molntelemetri, dynamisk laddstoppsplanering, kostnadskalkyl, topografi/väder samt svensk trafikdata.
@@ -107,6 +107,12 @@ Varje utgående sträng måste passera `ReadOnlyObdGuard.validateOrThrow(cmd)` d
     * Ordval: dokumentation och appens texter säger "skicka läsfråga", inte "skriva", om kommandon till bilen.
   * **Modulindelning:** `:core:obd` är ren Kotlin (spärr, kommandotyper, session, kommandologg, simulerad bil) och kan testas utan Android. `:core:obd-ble` innehåller `ObdBleManager` (Nordic BLE), vars enda sändfunktion är den spärrade `send()` i basklassen `GuardedAdapterLink`.
 
+**Fynd vid första kontrollen i Fiat 500e (2026-11-30, v1.6.4), åtgärdas i v0.5:**
+* 30 s lyssning på 29-bitars CAN hörde 244 meddelanden från en avsändare, alla `18DAF140 03 7F 22 31` (modul 0x40, "request out of range"; ingen batteridata). Adapterns buffert blev full. Bara ajNav var anslutet; vad modulen svarar på är okänt.
+* **Fel:** svaret på nästa kommando (`ATZ`) var kvarvarande trafik som slutade med `BUFFER FULL >`.
+* **Trolig orsak (utläst ur koden, inte återskapad):** `listen` skickar alltid en ensam vagnretur för att stoppa lyssningen. Efter BUFFER FULL är adaptern redan vilande, och då upprepar en vagnretur senaste kommandot (`ATMA`).
+* **Åtgärd:** skicka stopp bara om ingen prompt har kommit; töm kvarvarande data tills adaptern är tyst före nästa kommando; test med simulerad adapter vars buffert blir full. Biltestet av datakoderna är inte tillförlitligt förrän detta är rättat.
+
 #### C. Utbytbara Bilprofiler (`VehiclePidProfile`)
 ```kotlin
 interface VehiclePidProfile {
@@ -211,7 +217,7 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
 * **Karttemaknappen (Auto/Dag/Natt):** endast ikon, uppe till höger under sökfältet, tillsammans med kompassen. Återcentreringsknappen ligger kvar. Bilskärmen ändras inte.
 * **Inga överlapp:** kompassen får inte överlappa sökfältet, och Mapbox-logotypen och ⓘ-knappen ska alltid vara helt synliga (Mapbox-krav), inte täckta av Hem-/Jobb-korten.
 * **Bilpilens position:** fynd: inomhus och stillastående placerades pilen på närmaste väg, medan en annan kartapp på samma telefon visade rätt plats. Beslut: **pilen snäpps till väg endast under körning**; stillastående eller till fots visas den verkliga GPS-positionen. Orsaken är inte verifierad i koden (vägsnäppning är en gissning): den kontrolleras först, och är det något annat tas det upp med ägaren.
-* **Integritet:** den verkliga adressen i Lantmäteriet-texten under Inställningar tas bort i v0.5 och ersätts av en allmän formulering ("such as farms and rural addresses"). Verkliga privatpersoners adresser skrivs aldrig i appen, koden eller dokumenten.
+* **Integritet:** den verkliga adressen i Lantmäteriet-texten under Inställningar tas bort i v0.5 och försvinner när hela Lantmäteriet-avsnittet tas bort. Verkliga privatpersoners adresser skrivs aldrig i appen, koden eller dokumenten.
 
 #### C. Android Auto (`EvCarAppService` & `MainNavigationScreen`)
 * **Manifest & Deklaration:** Inkluderar `res/xml/automotive_app_desc.xml` (`<uses name="template" />`) samt `<category android:name="androidx.car.app.category.NAVIGATION" />` i `AndroidManifest.xml`.
@@ -239,6 +245,15 @@ Beräknar pris per kWh och synkar lediga stolpar i följande strikta prioritetso
   * **Logoskärm i bilen (beslut 2026-11-26):** Knapp i bilens åtgärdsrad, *Dölj karta* / *Visa karta*, endast i fri körning (ingen aktiv rutt). Kartan ersätts av en mörk yta med ajNav-logotypen och hastighetsmärket (hastighet + gräns). Framtid: aktuell batterinivå och beräknad räckvidd (v0.4–v0.5). Startas en rutt (från bil eller telefon) visas kartan automatiskt igen.
   * **Notiser (`CarToast`):** Varning vid trafikstörning framåt (Trafikverket) eller om batteriet beräknas nå `< 8 %` före planerat stopp.
 
+**Fynd till v0.5 (beslut 2026-11-30, v1.6.4):**
+* **Förkortningar i tal:** rösten läste "N Hamnen" som "nhamnen". Förkortningar läses ut i sin helhet, **endast i rösten**; banderollen behåller kortformen. Gäller båda röstmotorerna, telefon och bil. N/S/V/Ö följer röstspråket (Norra/Södra/Västra/Östra resp. North/South/West/East; namnet ändras inte). Övriga läses på svenska oavsett röstspråk.
+  * L./L:a → Lilla; St./St:a → Stora; S:t → Sankt; N. → Norra; S. → Södra; Ö. → Östra; V. → Västra; M. → Mellersta; Y. → Yttre; Öv. → Övre; N:a/S:a/Ö:a/V:a → Norra/Södra/Östra/Västra
+  * ky/k:a → Kyrka; k:gård → Kyrkogård; g:a → Gamla; n:a → Nya; st:n/stn → Station; hpl → Hållplats; fpl → Flygplats; sjh → Sjukhus; vårdc. → Vårdcentral; ind.omr. → Industriområde; idrottspl./ip → Idrottsplats; bpl → Badplats
+  * C → Centrum; GC-väg → Gång- och cykelväg; LGF → Långsamtgående fordon; P → Parkering; Tpl → Trafikplats
+  * Matcha med och utan punkt. Versaler spelar roll ("n:a" = Nya, "N:a" = Norra). Bokstäver i vägnummer (t.ex. "väg N 765") och andra initialer expanderas inte.
+* **Vägdelning eller förbi en avfart:** vid en verklig delning (t.ex. 55°39'01.5"N 13°05'32.1"E) sägs "Keep left/right". Fortsätter vägen förbi en avfart (t.ex. 55°38'42.8"N 13°06'48.6"E) sägs aldrig "Keep left/right", utan **"Continue straight"** (på röstspråket). Alla vägar, telefon och bil. Tolkning att bekräfta i build brief: ersätter en missvisande "Keep"-instruktion, läggs inte till vid varje sidoväg. Vad Mapbox skickar vid punkterna kontrolleras först.
+* **Lantmäteriet tas bort:** produkten är avgiftsfri men kräver juridisk prövning per användare. Sökordningen blir **Photon → Mapbox**, plus placera nål. Inställningsavsnittet, nyckeln, klientkoden och omnämnanden i integritetspolicy, Play Data safety och webbplats tas bort. Ersätter punkt 3 under Adresssökning ovan och den tidigare planen att bara ändra texten. Avvägning: vissa landsbygdsadresser nås kanske bara med nål.
+
 ### 4.8 Reseläge (`TravelModeController`, v0.5, beslut 2026-11-29)
 Inspirerat av ett annat elbilsnavigeringsprojekt. **Utan rutt och utan att skriva något** visar appen platserna framför bilen och laddmöjligheterna vid var och en.
 * **Vägar:** motorvägar **och** större vägar (E-vägar, riksvägar; Mapbox vägklass `motorway`, `trunk` och större `primary`). Inte mindre vägar.
@@ -259,12 +274,13 @@ GPS-navigering först, bildata (OBD) i senare versioner. Varje version ska vara 
 2. **v0.2 – Android Auto:** `EvCarAppService`, `automotive_app_desc.xml`, `MainNavigationScreen`, `DestinationSearchScreen`, `QuickDestinationsScreen` (Hem/Jobb/senaste), `RoutePreviewScreen` samt synk telefon ↔ bil (se 4.7 C). *Test: direkt i den riktiga bilen (stock Android-telefon).*
 3. **v0.3 – Laddstopp utan bilkoppling:** `:feature:vehicles` (`Fiat500e2021Profile` med kapacitet och laddkurva), `:feature:charging` (`OpenChargeMapProvider`, `ChainedTariffProvider`, Room offline-cache), Open-Meteo Elevation, SMHI-väder samt `EvRoutePlannerUseCase` med **manuellt inmatad SoC %** (`TelemetrySource.MANUAL`). Flikarna Operatörer & Priser, `ChargerListScreen` i Android Auto. Dessutom från v0.2-testerna: bilpilen ritas ovanför ruttlinjen, kartteman (grön mörk + ljus, Auto/Mörk/Ljus), logoskärm i bilen samt val av röstmotor och röstspråk (se 4.7 C). Webbplatsen (GitHub Pages) flyttas till `docs/` på `master` och utökas med Hem (funktioner + skärmbilder), Färdplan/status och FAQ/support, på engelska; integritetspolicyns adress behålls. *Test: planera en verklig resa och jämför med utfallet.*
 4. **v0.4 – OBD-anslutning + NOBIL-data:** NOBIL-stationsdata för Sverige och Norge via GitHub-cache (se 4.4 C), sammanslagen med OCM och använd i laddarrankningen. Live-status via Enova flyttas till v0.5 (beslut 2026-11-29; villkoren granskas först, D30). Lantmäteriet-steget i adresssökningen är med bara om användaren har lagt in nyckel. **OBD:** `:core:obd` (`ObdBleManager`, `ReadOnlyObdGuard`), Fiat-profilens `pollingCommands`, `MockVehicleProfile`, `VehicleTelemetryService` (ForegroundService, WakeLock, BLE-behörigheter) och Dashboard-fliken med live-data. Manuell SoC finns kvar som reserv. Dessutom från v0.3-testerna: vägnummer i tal, kort instruktionstext rondellikon med rätt avfart närmare, hastighetsstyrd kartzoom med 3D-lutning, banderollfärg efter vägtyp, dark/light efter bilen med växling under rutt, samt bättre adresssökning (reservkälla, nål på kartan, utredning av Lantmäteriets adressdata) (se 4.7 C). *Test: anslut till Fiat 500e och verifiera avläsningar (inkl. PID:ar markerade "alt.").*
-5. **v0.5 – Live-planering + Reseläge:** Reseläge utan rutt på motorvägar och större vägar (se 4.8). NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. Dessutom från v0.4-testerna: karttemaknappens placering, överlapp på navigeringsskärmen och bilpilens position (se 4.7 B). *Test: verkliga resor.*
+5. **v0.5 – Live-planering + Reseläge:** Reseläge utan rutt på motorvägar och större vägar (se 4.8). NOBIL live-status via Enova "NOBIL Real-time" (efter granskning av villkoren). Live-data matar `EvRoutePlannerUseCase` (viktad förbrukning, omplanering vid < 8 %, Coldgate-justering), live-värden i Android Auto, `TrafikverketClient` samt valfri `EnodeClient`. Dessutom från v0.4-testerna: karttemaknappens placering, överlapp på navigeringsskärmen och bilpilens position (se 4.7 B), rättning av lyssningsfelet i bilkopplingen (4.3 B), förkortningar i tal, "Continue straight" förbi avfarter och borttagning av Lantmäteriet (4.7 C). *Test: verkliga resor.*
 6. **v1.0 – Release** efter verifierade tester i bil.
 
 ---
 
 ## 6. Ändringslogg
+* **v1.6.4 (2026-11-30):** Fynd till v0.5: lyssningsfelet i bilkopplingen (4.3 B), förkortningar i tal, vägdelning/avfart och borttagning av Lantmäteriet (4.7 C).
 * **v1.6.3 (2026-11-29):** Fynd från v0.4-test till v0.5: karttemaknappen flyttas upp till höger, inga överlapp (kompass, Mapbox-logotyp/ⓘ) och vägsnäppning endast under körning (4.7 B). En privat adress tas bort ur designdokumentet nu och ur appens text i v0.5.
 * **v1.6.2 (2026-11-29):** CI körs automatiskt bara på `master`; andra grenar för hand (2 Tech stack, Bygge).
 * **v1.6.1 (2026-11-29):** Versionskoden sätts automatiskt i CI (1000 + körningsnummer) så att samma kod aldrig återanvänds (2 Tech stack, Bygge).
