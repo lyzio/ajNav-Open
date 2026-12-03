@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "generated": "2026-12-03",
+  "attribution": "Data: NOBIL.no (CC BY 4.0)",
+  "counts": {
+    "SWE": 2783,
+    "NOR": 1948
+  },
+  "total": 4731,
+  "sha256": "48ef0c74e5839b61ad1990eceba22c00ec2d342b216f5bfa2e8fdc663345afa6",
+  "bytes": 169049
+}
